@@ -1,0 +1,19 @@
+# .NET build output
+**/bin/
+**/obj/
+dist/
+
+# Local run artifacts
+*.log
+*.db
+*.db-shm
+*.db-wal
+
+# Editor and OS files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini

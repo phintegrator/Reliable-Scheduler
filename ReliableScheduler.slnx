@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ReliableScheduler.Core/ReliableScheduler.Core.csproj" />
+    <Project Path="src/ReliableScheduler.Service/ReliableScheduler.Service.csproj" />
+    <Project Path="src/ReliableScheduler.Tray/ReliableScheduler.Tray.csproj" />
+  </Folder>
+</Solution>
