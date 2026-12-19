@@ -1,0 +1,24 @@
+[package]
+name = "reliable-scheduler-agent"
+version = "0.1.0"
+edition = "2021"
+default-run = "reliable-scheduler-agent"
+
+[[bin]]
+name = "reliable-scheduler-agent"
+path = "src/main.rs"
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "time", "sync", "signal", "net", "io-util"] }
+tempfile = "3"
+chrono = { version = "0.4", features = ["serde"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+fs2 = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8.1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Memory", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_Power"] }
