@@ -1,7 +1,11 @@
-param()
+param([switch]$Legacy)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if (-not $Legacy) {
+    & (Join-Path (Split-Path $root -Parent) 'agent\scripts\launch-ui.ps1')
+    return
+}
 $installed = Join-Path $env:ProgramData 'ReliableScheduler\app'
 $installedTray = Join-Path $installed 'tray\ReliableScheduler.Tray.exe'
 $installedService = Join-Path $installed 'service\ReliableScheduler.Service.exe'

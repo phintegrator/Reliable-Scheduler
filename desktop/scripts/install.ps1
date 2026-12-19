@@ -8,10 +8,15 @@
 param(
     [string]$InstallDir = "$env:ProgramData\ReliableScheduler\app",
     [switch]$SkipBuild,
-    [switch]$ServiceOnly
+    [switch]$ServiceOnly,
+    [switch]$Legacy
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $Legacy) {
+    & (Join-Path $PSScriptRoot 'install-client.ps1') -ServiceOnly:$ServiceOnly
+    return
+}
 $root = Split-Path -Parent $PSScriptRoot
 $windows = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 if ([int]$windows.CurrentBuildNumber -lt 14393) {
@@ -25,6 +30,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InstallDir `"$InstallDir`""
     if ($SkipBuild) { $arguments += " -SkipBuild" }
     if ($ServiceOnly) { $arguments += " -ServiceOnly" }
+    $arguments += " -Legacy"
     Write-Host "Requesting administrator access to install the Windows service..."
     $elevated = Start-Process powershell.exe -Verb RunAs -ArgumentList $arguments -Wait -PassThru
     exit $elevated.ExitCode

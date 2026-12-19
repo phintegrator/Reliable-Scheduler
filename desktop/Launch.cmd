@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\launch.ps1" %*
+call "%~dp0..\agent\Launch.cmd" %*
 if errorlevel 1 (
     echo.
     echo Could not launch Reliable Scheduler. See the error above.
