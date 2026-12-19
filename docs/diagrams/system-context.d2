@@ -1,0 +1,38 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 28
+    title: Reliable Scheduler | System architecture
+    description: One Rust execution service owns local schedules and process recovery. A native WinForms client controls it through a local named pipe, and Cadence provides optional remote work and reporting.
+    data: {
+      elk-nodeNodeBetweenLayers: 48
+      elk-nodeNode: 28
+      elk-edgeNodeBetweenLayers: 24
+      elk-padding: "[top=32,left=28,bottom=28,right=28]"
+    }
+  }
+}
+direction: right
+windows: Windows execution host {
+  class: boundary
+  direction: down
+  desktop: "C# WinForms client\nJob editor, activity, diagnostics" {class: component}
+  agent: "Rust service\nScheduling, retry and recovery" {class: worker}
+  journal: "SQLite journal\nJobs, queue, attempts" {class: storage}
+  process: "Managed process tree" {class: component}
+  desktop -> agent: Local JSON / named pipe
+  agent -> journal: Durable transactions
+  agent -> process: Execute
+}
+cadence: Cadence web control plane {
+  class: boundary
+  direction: down
+  browser: "Browser dashboard" {class: component}
+  api: "Nuxt / Nitro HTTP API" {class: worker}
+  database: "Workspace database" {class: storage}
+  browser -> api: Session
+  api -> database: Persist
+}
+windows.agent -> cadence.api: "Optional HTTPS\nClaims and result reports"

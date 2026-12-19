@@ -1,0 +1,86 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 28
+    data: {
+      elk-nodeNodeBetweenLayers: 36
+      elk-nodeNode: 24
+      elk-edgeNodeBetweenLayers: 20
+      elk-edgeEdgeBetweenLayers: 24
+      elk-padding: "[top=32,left=28,bottom=28,right=28]"
+    }
+    title: Core Cadence data relationships
+    description: Workspace membership and the principal execution and alert records. Other workspace-owned tables are listed in the data model documentation.
+  }
+}
+direction: right
+workspace: Workspace {
+  shape: sql-table
+  id: string {constraint: primary-key}
+  ownerId: string {constraint: foreign-key}
+  plan: string
+  style.fill: "#163A60"
+  style.stroke: "#E1ECFA"
+}
+user: User {
+  shape: sql-table
+  id: string {constraint: primary-key}
+  email: string {constraint: unique}
+  style.fill: "#334155"
+  style.stroke: "#E9EEF3"
+}
+membership: Membership {
+  id: string {constraint: primary-key}
+  shape: sql-table
+  userId: string {constraint: foreign-key}
+  workspaceId: string {constraint: foreign-key}
+  role: string
+  style.fill: "#334155"
+  style.stroke: "#E9EEF3"
+}
+job: Job {
+  shape: sql-table
+  id: string {constraint: primary-key}
+  workspaceId: string {constraint: foreign-key}
+  schedule: string
+  scheduleCursor: datetime?
+  style.fill: "#163A60"
+  style.stroke: "#E1ECFA"
+}
+run: Run {
+  shape: sql-table
+  id: string {constraint: primary-key}
+  jobId: string {constraint: foreign-key}
+  workspaceId: string {constraint: foreign-key}
+  status: string
+  leaseUntil: datetime?
+  style.fill: "#134E4A"
+  style.stroke: "#E3F3F0"
+}
+rule: AlertRule {
+  shape: sql-table
+  id: string {constraint: primary-key}
+  workspaceId: string {constraint: foreign-key}
+  jobId: string? {constraint: foreign-key}
+  type: string
+  style.fill: "#334155"
+  style.stroke: "#E9EEF3"
+}
+delivery: WebhookDelivery {
+  shape: sql-table
+  id: string {constraint: primary-key}
+  alertRuleId: string {constraint: foreign-key}
+  runId: string? {constraint: foreign-key}
+  status: string
+  style.fill: "#334155"
+  style.stroke: "#E9EEF3"
+}
+user.id -> membership.userId
+workspace.id -> membership.workspaceId
+workspace.id -> job.workspaceId
+job.id -> run.jobId
+workspace.id -> rule.workspaceId
+rule.id -> delivery.alertRuleId
+run.id -> delivery.runId

@@ -1,0 +1,44 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 28
+    data: {
+      elk-nodeNodeBetweenLayers: 36
+      elk-nodeNode: 24
+      elk-edgeNodeBetweenLayers: 20
+      elk-edgeEdgeBetweenLayers: 24
+      elk-padding: "[top=32,left=28,bottom=28,right=28]"
+    }
+    title: Cadence run lifecycle
+    description: Manual and due scheduled runs are queued, claimed with a fixed lease, executed by the Rust agent, and completed or interrupted.
+  }
+}
+direction: down
+inputs: Run sources {
+  class: boundary
+  manual: Manual trigger {class: component}
+  cron: Cron evaluation during claim {class: component}
+}
+queue: QUEUED {class: neutral}
+skipped: SKIPPED {class: neutral}
+claim: "Claim transaction\nAssign key and lease" {class: transaction}
+running: RUNNING {class: worker}
+execute: "Rust agent\nExecute and retry" {class: worker}
+complete: "Completion transaction\nJournal result and usage" {class: transaction}
+success: SUCCESS {class: success}
+failed: FAILED / TIMEOUT {class: failure}
+interrupted: INTERRUPTED {class: failure}
+alerts: "Notification and\nalert records" {class: component}
+inputs.manual -> queue
+inputs.cron -> queue: eligible slot
+inputs.cron -> skipped: missed with SKIP
+queue -> claim
+claim -> running
+running -> execute
+running -> interrupted: lease expired
+execute -> complete
+complete -> success
+complete -> failed
+failed -> alerts

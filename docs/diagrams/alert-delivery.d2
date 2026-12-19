@@ -1,0 +1,36 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 28
+    data: {
+      elk-nodeNodeBetweenLayers: 36
+      elk-nodeNode: 24
+      elk-edgeNodeBetweenLayers: 20
+      elk-edgeEdgeBetweenLayers: 24
+      elk-padding: "[top=32,left=28,bottom=28,right=28]"
+    }
+    title: Cadence failure alert delivery
+    description: A matching run failure creates a notification and pending delivery. The agent sends the webhook and reports its actual HTTP result.
+  }
+}
+direction: down
+failure: FAILED / TIMEOUT run {class: failure}
+notification: In-app notification {class: component}
+pending: PENDING {class: neutral}
+unavailable: UNAVAILABLE (email) {class: neutral}
+claim: "Claim delivery\n120-second lease" {class: transaction}
+sending: SENDING {class: worker}
+receiver: "POST to webhook\nor Slack endpoint" {class: component}
+sent: SENT {class: success}
+failed: FAILED {class: failure}
+failure -> notification
+failure -> pending: matching rule
+failure -> unavailable: legacy email rule
+pending -> claim
+claim -> sending
+sending -> receiver
+receiver -> sent: HTTP 2xx
+receiver -> failed: HTTP error / no response
+sending -> failed: lease expiry

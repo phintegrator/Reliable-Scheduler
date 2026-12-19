@@ -1,0 +1,36 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 28
+    title: Windows execution client
+    description: The Rust service starts independently of user sign-in and owns the local journal. The C# console connects when needed, while local work continues without the web server.
+    data: {
+      elk-nodeNodeBetweenLayers: 44
+      elk-nodeNode: 28
+      elk-edgeNodeBetweenLayers: 24
+      elk-padding: "[top=32,left=28,bottom=28,right=28]"
+    }
+  }
+}
+direction: down
+boot: "Windows boot" {class: component}
+scm: "Service Control Manager\nDelayed auto-start + restart recovery" {class: worker}
+boot -> scm
+host: Local Windows execution host {
+  class: boundary
+  direction: down
+  client: "WinForms client\nAdministrator-controlled UI" {class: component}
+  agent: "ReliableSchedulerAgent\nRust Windows service" {class: worker}
+  config: "Private agent.json\nLocal-only or connected" {class: storage}
+  journal: "Local SQLite journal\nSchedules, runs, attempts, reports" {class: storage}
+  child: "Command process tree" {class: component}
+  client -> agent: "Authenticated local pipe"
+  config -> agent: Load
+  agent -> journal: Persist / recover
+  agent -> child: Execute
+}
+scm -> host.agent: Start / restart
+cadence: "Cadence API\nOptional web jobs and monitoring" {class: worker}
+host.agent -> cadence: Claim / report

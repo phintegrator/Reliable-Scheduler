@@ -1,0 +1,35 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 28
+    title: Local execution and recovery
+    description: The Rust worker persists scheduling decisions, claims, outcomes and retry delays before progressing. The C# UI observes the same durable state via IPC.
+    data: {
+      elk-nodeNodeBetweenLayers: 36
+      elk-nodeNode: 24
+      elk-edgeNodeBetweenLayers: 20
+      elk-padding: "[top=32,left=28,bottom=28,right=28]"
+    }
+  }
+}
+direction: down
+recover: "Reconcile interrupted attempts\nRestore persisted pause state" {class: worker}
+tick: "One-second worker tick\nEvaluate due enabled schedules" {class: worker}
+queue: "Reserve due slot + advance cursor\nSingle SQLite transaction" {class: transaction}
+claim: "Claim eligible queued run\nPersist attempt before launching" {class: transaction}
+execute: "Execute process tree\nTimeout and capture output" {class: worker}
+outcome: "Persist attempt outcome" {class: transaction}
+decision: "Retry required?" {class: decision}
+retry: "RETRY_WAIT\nPersist next eligible time" {class: neutral}
+terminal: "Terminal run status\nSuccess, failure, timeout or interruption" {class: success}
+recover -> tick
+tick -> queue
+queue -> claim
+claim -> execute
+execute -> outcome
+outcome -> decision
+decision -> retry: Yes
+retry -> claim: Delay expires
+decision -> terminal: No

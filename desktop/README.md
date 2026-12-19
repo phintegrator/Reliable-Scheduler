@@ -1,4 +1,24 @@
-# ReliableScheduler
+# Native WinForms client
+
+The supported Windows client combines the C# WinForms interface and the Rust execution service. The UI controls the worker through a local named pipe, while schedules, queued runs, retries, recovery and captured attempts are owned by Rust.
+
+From the repository root, launch with `agent/Launch.cmd` or `desktop/Launch.cmd`. For automatic service startup after reboot, use `desktop/Install.cmd` or the Rust installer in administrator PowerShell with `-LocalOnly`. To produce the self-contained Windows package, run `agent/scripts/package.ps1`. The package contains `ReliableScheduler.Tray.exe` and `reliable-scheduler-agent.exe` under `agent/dist/ReliableSchedulerClient`.
+
+The dashboard refreshes every two seconds. Run now opens live-updating history and double-clicking history opens captured attempt details. The tray menu provides worker start/stop, pause/resume, diagnostics and legacy import. The worker remains running when the UI closes.
+
+Run the cross-language smoke test from the repository root after building the agent:
+
+```powershell
+dotnet run --project desktop/tests/ReliableScheduler.ClientSmoke -c Release -- agent/target/release/reliable-scheduler-agent.exe
+```
+
+An optional second argument selects a legacy database for read-only import testing. Imported jobs are disabled for review. Missing program or working-directory paths are flagged so the operator can repair them before enabling. Historical records stay in the original database.
+
+## Historical C# service reference
+
+The following sections describe the original C# scheduling engine retained for migration and historical maintenance. Current installations use the Rust worker and the WinForms UI. See [current desktop operations](../docs/desktop.md) for the active architecture.
+
+See the [desktop scheduler guide](../docs/desktop.md), [IPC reference](../docs/desktop-ipc.md), and [operations guide](../docs/operations.md) for detailed repository documentation.
 
 A trustworthy replacement for Windows Task Scheduler. A Windows Service owns the scheduling
 engine and a durable journal; a tray app gives you eyes on everything. The GUI can never be
@@ -44,7 +64,7 @@ For a command-line install:
 
 This publishes both apps to `%ProgramData%\ReliableScheduler\app`, creates the
 `ReliableScheduler` service (delayed auto-start, restart on crash), starts it, and registers
-the tray app in your Run key. `.\uninstall.ps1 [-PurgeData]` removes everything.
+the tray app in your Run key. `.\scripts\uninstall.ps1 [-PurgeData]` unregisters the service and tray autostart. The optional flag deletes the journal and logs.
 
 ### Windows Server 2016
 
@@ -83,7 +103,7 @@ Configs that could never run correctly are refused; risky ones are confirmed bef
 
 **Engine-side containment:**
 - Overlapping runs are refused and recorded as `Skipped` (no runaway pile-ups)
-- Catch-up is deduplicated against the journal — a crash can never double-fire a slot
+- Catch-up checks the journal for prior slot reservations; a crash can still leave external command effects uncertain
 - stdout/stderr capture is bounded (~10 MB per stream) so a chatty job can't exhaust service memory
 - IPC requests are size-capped (1 MB line limit)
 - Numeric fields are range-clamped; every persisted run carries status, exit code, duration and log path
