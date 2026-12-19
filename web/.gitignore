@@ -1,0 +1,12 @@
+node_modules/
+.nuxt/
+.output/
+.data/
+.env
+*.log
+smoke-*.txt
+login.json
+overview.json
+jobs.json
+prisma/dev.db
+prisma/dev.db-journal

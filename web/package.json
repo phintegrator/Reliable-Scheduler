@@ -1,0 +1,38 @@
+{
+  "name": "cadence-mission-control",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cadence — mission control for scheduled automation. A multi-tenant SaaS control plane with observability, alerting and billing.",
+  "scripts": {
+    "dev": "nuxi dev",
+    "build": "nuxi build",
+    "generate": "nuxi generate",
+    "preview": "nuxi preview",
+    "postinstall": "prisma generate",
+    "db:push": "node scripts/db-push.mjs",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:reset": "node scripts/db-push.mjs --force-reset && tsx prisma/seed.ts",
+    "typecheck": "nuxi typecheck"
+  },
+  "dependencies": {
+    "@fontsource/poppins": "^5.3.1",
+    "@lucide/vue": "^1.91.0",
+    "@prisma/client": "^6.19.3",
+    "bcryptjs": "^3.0.3",
+    "croner": "^11.1.0",
+    "daisyui": "^5.8.3",
+    "nuxt": "^4.7.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "prisma": "^6.19.3",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.20.6",
+    "typescript": "^6.0.3",
+    "vue-tsc": "^3.4.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
