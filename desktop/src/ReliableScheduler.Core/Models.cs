@@ -32,7 +32,9 @@ public enum RunStatus
     Failed,
     Timeout,
     Interrupted,
-    Skipped
+    Skipped,
+    Queued,
+    RetryWaiting
 }
 
 /// <summary>Schedule specification. Discriminated by $type in JSON; stored per job in the journal.</summary>
@@ -91,6 +93,8 @@ public record RunRecord
     public int Attempts { get; set; } = 1;
     public string? LogFilePath { get; set; }
     public string? Detail { get; set; }
+    public string? Trigger { get; set; }
+    public DateTimeOffset? RetryAtUtc { get; set; }
 }
 
 public record EventRecord
@@ -149,3 +153,6 @@ public static class ScheduleDescriber
         return days.Length == 7 ? "every day" : string.Join(", ", sorted.Select(d => d.ToString()[..3]));
     }
 }
+
+public record RunAttempt(int Attempt, RunStatus Status, DateTimeOffset StartedUtc, DateTimeOffset? FinishedUtc, int? ExitCode, string Stdout, string Stderr);
+public record ImportResult(int Added, int Skipped, string[] Issues);

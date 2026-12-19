@@ -29,7 +29,7 @@ internal static class Settings
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
         if (enabled)
         {
-            key.SetValue(RunValueName, $"\"{exePath}\"");
+            key.SetValue(RunValueName, $"\"{exePath}\" --tray");
         }
         else if (key.GetValue(RunValueName) is not null)
         {

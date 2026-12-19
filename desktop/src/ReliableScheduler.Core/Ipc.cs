@@ -13,7 +13,9 @@ public record PingResult(
     DateTimeOffset? LastTickUtc,
     bool Paused,
     int JobCount,
-    string Mode);
+    string Mode,
+    string? ReportStatus = null,
+    long PendingReports = 0);
 
 public record JobSummary(
     JobDefinition Job,
@@ -21,13 +23,15 @@ public record JobSummary(
     DateTimeOffset? NextRunLocal,
     RunStatus? LastStatus,
     DateTimeOffset? LastRunLocal,
-    bool RunningNow);
+    bool RunningNow,
+    string? ValidationError = null);
 
 public record DeleteJobPayload(Guid JobId);
 
 public record SetEnabledPayload(Guid JobId, bool Enabled);
 
 public record RunNowPayload(Guid JobId);
+public record RunNowResult(Guid RunId);
 
 public record GetRunsPayload(Guid JobId, int Limit);
 

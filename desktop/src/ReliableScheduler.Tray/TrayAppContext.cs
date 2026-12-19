@@ -63,6 +63,7 @@ public sealed class TrayAppContext : ApplicationContext
 
         _miMute.Checked = Settings.NotificationsMuted;
         _miAutostart.Checked = Settings.TrayAutostart;
+        _miAutostart.Enabled = ClientRuntime.Standalone;
 
         _pollTimer = new System.Windows.Forms.Timer { Interval = 15_000 };
         _pollTimer.Tick += async (_, _) => await PollAsync();
@@ -82,9 +83,7 @@ public sealed class TrayAppContext : ApplicationContext
         {
             try
             {
-                var logsDir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                    "ReliableScheduler", "logs");
+                var logsDir = ClientRuntime.LogDirectory;
                 Directory.CreateDirectory(logsDir);
                 Process.Start("explorer.exe", logsDir);
             }
@@ -95,11 +94,43 @@ public sealed class TrayAppContext : ApplicationContext
             }
         };
 
+        var miImport = new ToolStripMenuItem("Import legacy jobs...");
+        miImport.Click += async (_, _) =>
+        {
+            using var picker = new OpenFileDialog { Filter = "Scheduler database (*.db)|*.db|All files (*.*)|*.*", InitialDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ReliableScheduler") };
+            if (picker.ShowDialog() != DialogResult.OK) return;
+            try
+            {
+                var result = await Task.Run(() => _ipc.ImportLegacy(picker.FileName));
+                var details = result.Issues.Length == 0 ? "" : "\n\n" + string.Join(Environment.NewLine, result.Issues);
+                MessageBox.Show($"Imported {result.Added} disabled jobs for review. Skipped {result.Skipped} duplicate or invalid jobs.{details}", "Import complete", MessageBoxButtons.OK, result.Issues.Length > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Import failed", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        };
+        var miStart = new ToolStripMenuItem("Start execution worker");
+        miStart.Click += async (_, _) =>
+        {
+            try
+            {
+                try { await Task.Run(() => _ipc.Ping()); MessageBox.Show("Worker heartbeat confirmed. It is already running."); return; }
+                catch (Exception) { }
+                await Task.Run(ClientRuntime.StartWorker);
+                MessageBox.Show("Worker startup requested. The dashboard will show its confirmed heartbeat when ready.", "Reliable Scheduler");
+            }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Start failed", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        };
+        var miStop = new ToolStripMenuItem("Stop execution worker");
+        miStop.Click += async (_, _) =>
+        {
+            if (MessageBox.Show("Stop the execution worker? Active commands may be interrupted. Queued runs remain saved and interruption policies apply on recovery.", "Stop worker", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            try { await Task.Run(ClientRuntime.StopWorker); MessageBox.Show("Stop requested. Check the dashboard for the worker's final status.", "Reliable Scheduler"); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "Stop failed", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        };
         var miExit = new ToolStripMenuItem("Exit") { Image = UiIcons.Get("exit") };
         miExit.Click += (_, _) => ExitApp();
 
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange([miOpen, miLogs, new ToolStripSeparator(), _miPause, _miMute, _miAutostart, new ToolStripSeparator(), miExit]);
+        menu.Items.AddRange([miOpen, miLogs, miImport, new ToolStripSeparator(), miStart, miStop, _miPause, _miMute, _miAutostart, new ToolStripSeparator(), miExit]);
         UiTheme.ApplyMenuTheme(menu);
         return menu;
     }

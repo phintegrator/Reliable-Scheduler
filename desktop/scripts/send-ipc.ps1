@@ -1,11 +1,12 @@
-# Sends one JSON request to the ReliableScheduler pipe and prints the response.
+# Sends one JSON request to the Rust client pipe and prints the response.
 # Usage: .\send-ipc.ps1 -Json '{"id":"1","command":"ping"}'
 param(
     [Parameter(Mandatory)][string]$Json,
-    [int]$TimeoutMs = 3000
+    [int]$TimeoutMs = 3000,
+    [string]$PipeName = 'ReliableSchedulerAgent'
 )
 
-$pipe = [System.IO.Pipes.NamedPipeClientStream]::new(".", "ReliableScheduler",
+$pipe = [System.IO.Pipes.NamedPipeClientStream]::new(".", $PipeName,
     [System.IO.Pipes.PipeDirection]::InOut, [System.IO.Pipes.PipeOptions]::Asynchronous)
 try
 {

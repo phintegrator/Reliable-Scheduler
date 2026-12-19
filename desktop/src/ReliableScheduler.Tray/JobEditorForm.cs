@@ -28,9 +28,9 @@ public sealed class JobEditorForm : Form
     private readonly TextBox _txtExe = new() { Width = 390, PlaceholderText = @"C:\Tools\backup.exe" };
     private readonly TextBox _txtArgs = new() { Width = 390, PlaceholderText = "Optional command arguments" };
     private readonly TextBox _txtWorkDir = new() { Width = 390, PlaceholderText = "Optional working folder" };
-    private readonly NumericUpDown _numTimeout = new() { Minimum = 1, Maximum = 2_592_000, Value = 3600, Width = 110 };
-    private readonly NumericUpDown _numRetries = new() { Minimum = 0, Maximum = 20, Value = 0, Width = 110 };
-    private readonly NumericUpDown _numDelay = new() { Minimum = 1, Maximum = 86_400, Value = 60, Width = 110 };
+    private readonly NumericUpDown _numTimeout = new() { Minimum = 1, Maximum = 86_400, Value = 3600, Width = 110 };
+    private readonly NumericUpDown _numRetries = new() { Minimum = 0, Maximum = 10, Value = 0, Width = 110 };
+    private readonly NumericUpDown _numDelay = new() { Minimum = 0, Maximum = 86_400, Value = 60, Width = 110 };
     private readonly RadioButton _rbCatchUp = new() { Text = "Run missed runs once", Checked = true, AutoSize = true };
     private readonly RadioButton _rbSkip = new() { Text = "Skip missed runs", AutoSize = true };
     private readonly ComboBox _cboInterrupted = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
@@ -413,12 +413,9 @@ public sealed class JobEditorForm : Form
                 "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        if (!File.Exists(exePath) &&
-            MessageBox.Show(this,
-                "The program file does not exist at this path.\n\n" +
-                "Runs will be attempted and journaled as FAILED (including retries) until the file appears. Save anyway?",
-                "Validation", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        if (!File.Exists(exePath))
         {
+            MessageBox.Show(this, "Select an existing program file.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         if (_txtArgs.Text.Count(c => c == '"') % 2 == 1 &&
@@ -470,7 +467,7 @@ public sealed class JobEditorForm : Form
         if (schedule is OnceSchedule past && past.AtUtc <= DateTimeOffset.UtcNow)
         {
             if (MessageBox.Show(this,
-                    "This time is in the past. The job will run once, immediately after saving.\n\nContinue?",
+                    "This time is in the past. The missed-slot policy will determine whether this run executes or is skipped.\n\nContinue?",
                     "Past schedule", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             {
                 return;

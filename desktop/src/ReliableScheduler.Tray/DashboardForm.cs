@@ -27,12 +27,13 @@ public sealed class DashboardForm : Form
     private readonly Button _btnEnable = UiTheme.MakeButton("Disable job");
     private readonly Button _btnHistory = UiTheme.MakeButton("History");
     private readonly Button _btnRefresh = UiTheme.MakeButton("Refresh");
-    private readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 10_000 };
+    private readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 2_000 };
     private Guid? _selectedJobId;
     private bool _paused;
     private int _activeRuns;
     private bool _serviceReachable;
     private bool _refreshing;
+    private JobSummary[] _lastJobs = [];
     private readonly Label _emptyLabel = new();
     private readonly ToolTip _tips = new();
     private bool _actionBusy;
@@ -361,15 +362,20 @@ public sealed class DashboardForm : Form
             });
             _serviceReachable = true;
             _paused = status.Paused;
+            _lastJobs = jobs;
         }
         catch (Exception ex)
         {
             error = ex.Message;
             _serviceReachable = false;
+            jobs = _lastJobs;
         }
+
+        if (IsDisposed) return;
 
         _selectedJobId = SelectedJob()?.Job.Id;
 
+        var firstVisible = _grid.FirstDisplayedScrollingRowIndex;
         var rows = jobs.Select(JobRow.From).ToList();
         _grid.DataSource = rows;
         _emptyLabel.Text = _serviceReachable
@@ -390,6 +396,9 @@ public sealed class DashboardForm : Form
             }
         }
 
+        if (firstVisible >= 0 && firstVisible < _grid.Rows.Count)
+            _grid.FirstDisplayedScrollingRowIndex = firstVisible;
+
         // Status area
         if (status is not null)
         {
@@ -400,6 +409,8 @@ public sealed class DashboardForm : Form
             _detailLabel.Text = _paused
                 ? $"Scheduler paused ({mode}) — schedules are not evaluated. Version {status.Version}"
                 : $"Scheduler running ({mode}) — every tick checks due jobs. Version {status.Version}";
+            if (status.LastTickUtc is { } tick) _detailLabel.Text += $" | Heartbeat {Math.Max(0, (DateTimeOffset.UtcNow - tick).TotalSeconds):F0}s ago";
+            _tips.SetToolTip(_detailLabel, $"Rust worker | Reporting: {status.ReportStatus ?? "local only / not checked"} | Pending results: {status.PendingReports}");
             _btnPause.Text = _paused ? "Resume" : "Pause";
             UiIcons.Apply(_btnPause, _paused ? "resume" : "pause");
         }
@@ -408,21 +419,24 @@ public sealed class DashboardForm : Form
             _pill.Text = "●  OFFLINE";
             _pill.BackColor = UiTheme.ErrTint;
             _pill.ForeColor = UiTheme.ErrText;
-            _detailLabel.Text = $"Service not reachable: {error}";
+            _detailLabel.Text = $"Worker unreachable. Showing last known job state. {error}";
             _btnPause.Text = "Pause";
         }
 
         // Bottom summary
         var runningCount = jobs.Count(j => j.RunningNow);
         _activeRuns = runningCount;
-        var attentionCount = jobs.Count(j => j.Job.LastStatus is RunStatus.Failed or RunStatus.Timeout or RunStatus.Interrupted);
+        var attentionCount = jobs.Count(j => j.ValidationError is not null || j.Job.LastStatus is RunStatus.Failed or RunStatus.Timeout or RunStatus.Interrupted);
         _metricJobs.SetValue(jobs.Length.ToString());
         _metricRunning.SetValue(runningCount.ToString());
         _metricAttention.SetValue(attentionCount.ToString(), attentionCount == 0 ? UiTheme.OkText : UiTheme.ErrText);
         var soonest = jobs.Where(j => j.Job.Enabled && j.NextRunLocal is not null)
                            .Min(j => j.NextRunLocal);
         _metricNext.SetValue(soonest is null ? "--:--" : soonest.Value.ToString("HH:mm"));
-        _summaryLabel.Text = $"Last updated {DateTime.Now:HH:mm:ss}   |   Auto-refresh every 10 seconds   |   F5 refresh   |   Ctrl+N add job";
+        var reporting = status?.ReportStatus switch { "local only" => "Local only", "connected" => $"Reporting connected ({status?.PendingReports ?? 0} pending)", _ => $"Reporting pending ({status?.PendingReports ?? 0})" };
+        _summaryLabel.Text = _serviceReachable
+            ? $"Updated {DateTime.Now:HH:mm:ss}   |   {reporting}   |   Refresh every 2s   |   F5 refresh   |   Ctrl+N add job"
+            : "Worker offline | Displayed values are from the last successful refresh | Use the tray menu to start the worker";
 
         UpdateButtonStates();
         UpdateSelectionDetails();
@@ -453,9 +467,9 @@ public sealed class DashboardForm : Form
         }
         var job = selected.Job;
         _selectionName.Text = job.Name;
-        _selectionState.Text = selected.RunningNow ? "Running now"
+        _selectionState.Text = selected.ValidationError is not null ? "Configuration needs review" : selected.RunningNow ? (selected.LastStatus?.ToString() ?? "Pending")
             : job.Enabled ? "Enabled" : "Disabled";
-        _selectionState.ForeColor = selected.RunningNow ? UiTheme.WarnText
+        _selectionState.ForeColor = selected.ValidationError is not null ? UiTheme.ErrText : selected.RunningNow ? UiTheme.WarnText
             : job.Enabled ? UiTheme.OkText : UiTheme.TextMuted;
         _selectionSchedule.Text = $"Schedule: {selected.ScheduleText}";
         _selectionNext.Text = $"Next run: {(selected.NextRunLocal is { } next && job.Enabled ? next.ToString("g") : "None")}";
@@ -471,6 +485,11 @@ public sealed class DashboardForm : Form
         _selectionProgram.Text = $"Program: {job.ExePath}";
         _tips.SetToolTip(_selectionProgram, job.ExePath);
         _selectionPolicy.Text = $"Timeout {job.TimeoutSeconds}s   |   Retries {job.RetryAttempts}   |   {job.CatchUp}";
+        if (selected.ValidationError is { } issue) {
+            _selectionResult.Text = issue;
+            _selectionResult.ForeColor = UiTheme.ErrText;
+            _tips.SetToolTip(_selectionResult, issue);
+        } else _tips.SetToolTip(_selectionResult, null);
     }
 
     private async void DashboardKeyDown(object? sender, KeyEventArgs e)
@@ -492,9 +511,9 @@ public sealed class DashboardForm : Form
         var sel = SelectedJob();
         var has = _serviceReachable && !_actionBusy && sel is not null;
         _btnEdit.Enabled = has;
-        _btnDelete.Enabled = has;
-        _btnRunNow.Enabled = has && !sel!.RunningNow;
-        _btnEnable.Enabled = has;
+        _btnDelete.Enabled = has && !sel!.RunningNow;
+        _btnRunNow.Enabled = has && !sel!.RunningNow && sel.ValidationError is null;
+        _btnEnable.Enabled = has && (sel!.Job.Enabled || sel.ValidationError is null);
         _btnHistory.Enabled = has;
         _btnPause.Enabled = _serviceReachable && !_actionBusy;
         _btnAdd.Enabled = _serviceReachable && !_actionBusy;
@@ -504,7 +523,7 @@ public sealed class DashboardForm : Form
             _btnEnable.Text = sel.Job.Enabled ? "Disable job" : "Enable job";
             UiIcons.Apply(_btnEnable, sel.Job.Enabled ? "disable" : "enable");
         }
-        _tips.SetToolTip(_btnRunNow, sel?.RunningNow == true ? "This job is already running" : "Run the selected job once immediately");
+        _tips.SetToolTip(_btnRunNow, sel?.ValidationError ?? (sel?.RunningNow == true ? "This job already has pending or active work" : "Run the selected job once immediately"));
     }
 
     private async Task EditJobAsync(JobSummary? existing)
@@ -529,7 +548,7 @@ public sealed class DashboardForm : Form
     private async Task DeleteSelectedAsync()
     {
         var job = SelectedJob();
-        if (job is null || _actionBusy) return;
+        if (job is null || job.RunningNow || _actionBusy) return;
         var runningNote = job.RunningNow
             ? "\n\nThis job is RUNNING right now — the active process will be left to finish."
             : "";
@@ -565,6 +584,8 @@ public sealed class DashboardForm : Form
             _actionBusy = true; UpdateButtonStates();
             await Task.Run(() => _ipc.RunNow(job.Job.Id));
             await RefreshAsync();
+            using var history = new RunHistoryForm(job.Job, _ipc);
+            history.ShowDialog(this);
         }
         catch (Exception ex)
         {
@@ -607,7 +628,7 @@ public sealed class DashboardForm : Form
             if (!current.Paused)
             {
                 _activeRuns = await Task.Run(() => _ipc.ListJobs().Count(job => job.RunningNow));
-                var message = "Pause the scheduler?\n\nNew scheduled runs will not start until you resume. " +
+                var message = "Pause the scheduler?\n\nNew scheduled runs will not start until you resume. Manual runs and retries can still execute. " +
                     "Jobs already running will continue. Missed slots will follow each job's catch-up policy after resume.";
                 if (_activeRuns > 0) message += $"\n\n{_activeRuns} job(s) are running now.";
                 if (MessageBox.Show(this, message, "Pause scheduler",
@@ -673,7 +694,7 @@ public sealed class DashboardForm : Form
                 Name = s.Job.Name,
                 Schedule = s.ScheduleText,
                 NextRun = s.Job.Enabled ? Fmt(s.NextRunLocal) : "—",
-                Result = s.RunningNow ? "RUNNING" : s.Job.LastStatus?.ToString().ToUpperInvariant() ?? "-",
+                Result = s.ValidationError is not null ? "NEEDS REVIEW" : s.Job.LastStatus?.ToString().ToUpperInvariant() ?? "-",
                 LastRun = Fmt(s.LastRunLocal),
                 Enabled = s.Job.Enabled ? "Yes" : "No",
                 Summary = s,

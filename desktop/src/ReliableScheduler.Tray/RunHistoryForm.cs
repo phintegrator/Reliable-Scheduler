@@ -12,6 +12,8 @@ public sealed class RunHistoryForm : Form
     private readonly DataGridView _grid = new();
     private readonly List<RunRow> _rows = new();
     private bool _loading;
+    private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 2000 };
+    private readonly Label _hint = new();
 
     public RunHistoryForm(JobDefinition job, IpcClient ipc)
     {
@@ -82,21 +84,21 @@ public sealed class RunHistoryForm : Form
 
         // ---- bottom hint strip ----
         var bottom = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = UiTheme.PageBg };
-        var hint = new Label
-        {
-            Text = "Last 200 runs. Double-click a finished run to reveal its log file.",
-            AutoSize = true,
-            Font = UiTheme.Small,
-            ForeColor = UiTheme.TextMuted,
-            Location = new Point(24, 10),
-        };
-        bottom.Controls.Add(hint);
+        _hint.Text = "Last 200 runs. Double-click a run for attempt details and captured output.";
+        _hint.AutoSize = true;
+        _hint.Font = UiTheme.Small;
+        _hint.ForeColor = UiTheme.TextMuted;
+        _hint.Location = new Point(24, 10);
+        bottom.Controls.Add(_hint);
 
         Controls.Add(gridWrap);
         Controls.Add(bottom);
         Controls.Add(header);
 
         Load += async (_, _) => await LoadAsync();
+        _refresh.Tick += async (_, _) => await LoadAsync();
+        _refresh.Start();
+        FormClosed += (_, _) => { _refresh.Stop(); _refresh.Dispose(); };
     }
 
     private static DataGridViewTextBoxColumn Col(string name, string header, string dataProperty, int width = 0, bool fill = false, bool center = false)
@@ -123,27 +125,32 @@ public sealed class RunHistoryForm : Form
             "Success" => (UiTheme.OkTint, UiTheme.OkText),
             "Failed" => (UiTheme.ErrTint, UiTheme.ErrText),
             "Timeout" => (UiTheme.TimeoutTint, UiTheme.TimeoutText),
-            "Running" => (UiTheme.RunTint, UiTheme.WarnText),
+            "Running" or "Queued" or "RetryWaiting" => (UiTheme.RunTint, UiTheme.WarnText),
             "Skipped" => (UiTheme.SkipTint, UiTheme.TextMuted),
             "Interrupted" => (UiTheme.IntTint, UiTheme.Text),
             _ => (UiTheme.CardBg, UiTheme.Text),
         };
     }
 
-    private void Grid_DoubleClick(object? sender, DataGridViewCellEventArgs e)
+    private async void Grid_DoubleClick(object? sender, DataGridViewCellEventArgs e)
     {
         if (e.RowIndex < 0 || e.RowIndex >= _rows.Count) return;
-        var path = _rows[e.RowIndex].Run.LogFilePath;
-        if (string.IsNullOrEmpty(path)) return;
-        if (File.Exists(path))
+        var run = _rows[e.RowIndex].Run;
+        try
         {
-            Process.Start("explorer.exe", $"/select,\"{path}\"");
+            var attempts = await Task.Run(() => _ipc.GetAttempts(run.Id));
+            using var detail = new Form { Text = $"Execution details - {_job.Name}", StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(800, 480), Font = UiTheme.Body, Icon = UiIcons.AppIcon };
+            var summary = new Label { Dock = DockStyle.Top, Height = 48, Padding = new Padding(10), Text = $"{run.Status} | {run.Trigger} | {run.Attempts} attempt(s) | {run.Detail}" };
+            var output = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 10) };
+            output.Text = attempts.Length == 0 ? "No process attempt has been recorded yet." : string.Join(Environment.NewLine + Environment.NewLine, attempts.Select(a =>
+                $"Attempt {a.Attempt}: {a.Status} | Exit {a.ExitCode?.ToString() ?? "pending"}{Environment.NewLine}" +
+                $"Started {a.StartedUtc.ToLocalTime():G} | Finished {a.FinishedUtc?.ToLocalTime().ToString("G") ?? "pending"}{Environment.NewLine}" +
+                $"STDOUT{Environment.NewLine}{a.Stdout}{Environment.NewLine}STDERR{Environment.NewLine}{a.Stderr}"));
+            detail.Controls.Add(output);
+            detail.Controls.Add(summary);
+            detail.ShowDialog(this);
         }
-        else
-        {
-            MessageBox.Show(this, "Log file not found (it may belong to a run that never started).", "Reliable Scheduler",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Unable to retrieve execution details", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     }
 
     private async Task LoadAsync()
@@ -153,15 +160,19 @@ public sealed class RunHistoryForm : Form
         try
         {
             var runs = await Task.Run(() => _ipc.GetRuns(_job.Id, 200));
+            if (IsDisposed) return;
+            var selectedId = (_grid.CurrentRow?.DataBoundItem as RunRow)?.Run.Id;
             _rows.Clear();
             foreach (var r in runs) _rows.Add(RunRow.From(r));
             _grid.DataSource = null;
             _grid.DataSource = _rows;
             _grid.ClearSelection();
+            if (selectedId is { } id) foreach (DataGridViewRow row in _grid.Rows) if ((row.DataBoundItem as RunRow)?.Run.Id == id) { row.Selected = true; _grid.CurrentCell = row.Cells[0]; break; }
+            _hint.Text = $"Updated {DateTime.Now:HH:mm:ss} | Double-click a run for attempt details and output.";
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Could not load runs: {ex.Message}", "Reliable Scheduler", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!IsDisposed) _hint.Text = $"Could not refresh runs: {ex.Message}";
         }
         finally { _loading = false; }
     }
@@ -191,7 +202,7 @@ public sealed class RunHistoryForm : Form
                 Status = r.Status.ToString(),
                 Exit = r.ExitCode?.ToString() ?? "—",
                 Attempts = r.Attempts,
-                Detail = r.Detail + duration,
+                Detail = r.Status == RunStatus.RetryWaiting && r.RetryAtUtc is { } retry ? $"Retry at {retry.ToLocalTime():HH:mm:ss}" : r.Detail + duration,
                 Run = r,
             };
         }
