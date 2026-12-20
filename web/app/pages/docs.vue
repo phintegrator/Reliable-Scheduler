@@ -4,14 +4,20 @@ useHead({ title: 'API Docs' })
 const copied = ref('')
 const origin = useRequestURL().origin
 const installCommand = `powershell -ExecutionPolicy Bypass -File agent/scripts/install.ps1 -Url '${origin}'`
+const localInstallCommand = 'powershell -ExecutionPolicy Bypass -File agent/scripts/install.ps1 -LocalOnly'
 const curlCommand = `curl -X POST ${origin}/api/ingest -H "x-api-key: KEY" -H "content-type: application/json" -d @runs.json`
 const endpoints = [
-  { method: 'POST', path: '/api/ingest', desc: 'Report one or many run results from an agent', body: `{ "runs": [{ "jobName": "nightly-backup", "status": "FAILED", "exitCode": 1, "durationMs": 4200, "stderr": "disk full" }] }` },
+  { method: 'POST', path: '/api/ingest', desc: 'Report external scheduler outcomes using a runs:write key', body: `{ "runs": [{ "jobName": "nightly-backup", "status": "FAILED", "exitCode": 1, "durationMs": 4200, "stderr": "disk full" }] }` },
   { method: 'GET', path: '/api/runs', desc: 'List runs (signed-in session)', body: null },
   { method: 'GET', path: '/api/jobs', desc: 'List scheduled jobs (signed-in session)', body: null },
   { method: 'POST', path: '/api/jobs/:id/trigger', desc: 'Queue a manual run (signed-in session)', body: `{}` },
-  { method: 'POST', path: '/api/keys', desc: 'Create a scoped ingest or execution key', body: `{ "name": "windows-agent", "scopes": "runs:write" }` },
+  { method: 'POST', path: '/api/keys', desc: 'Create a scoped ingest or execution key', body: `{ "name": "windows-agent", "scopes": "agent:execute" }` },
   { method: 'GET', path: '/api/agent/status', desc: 'Verify the workspace and execution key without claiming work', body: null },
+  { method: 'POST', path: '/api/agent/claim', desc: 'Claim one eligible web-managed run using an execution key', body: null },
+  { method: 'POST', path: '/api/agent/complete', desc: 'Report the final outcome of a web-claimed run', body: null },
+  { method: 'POST', path: '/api/agent/local-report', desc: 'Idempotent reporting of a completed local Rust run using its client and run UUIDs', body: null },
+  { method: 'POST', path: '/api/agent/delivery-claim', desc: 'Claim a pending webhook or Slack delivery', body: null },
+  { method: 'POST', path: '/api/agent/delivery-complete', desc: 'Report the actual HTTP delivery outcome', body: null },
 ]
 function copy(text: string, id: string) {
   navigator.clipboard?.writeText(text)
@@ -25,8 +31,8 @@ function copy(text: string, id: string) {
     <section class="border-b border-base-200 bg-base-200/30 py-12 text-center sm:py-16">
       <div class="mx-auto max-w-3xl px-4 sm:px-6">
         <div class="badge badge-primary badge-outline gap-1"><BookOpen :size="14" /> Developer docs</div>
-        <h1 class="mt-4 text-4xl font-extrabold tracking-tight sm:text-5xl">Ingest in one request.</h1>
-        <p class="mt-4 text-lg text-base-content/60">Cadence exposes a small, predictable HTTP API. No SDK required — just a key and a POST.</p>
+        <h1 class="mt-4 text-4xl font-extrabold tracking-tight sm:text-5xl">Scheduler API</h1>
+        <p class="mt-4 text-lg text-base-content/60">Configure the Rust execution service, connect the native Windows client, report local results and integrate external schedulers using the Cadence HTTP API.</p>
         <div class="mt-6 flex justify-center gap-2"><NuxtLink to="/register" class="btn btn-primary">Get an API key</NuxtLink><NuxtLink to="/status" class="btn btn-outline">System status</NuxtLink></div>
       </div>
     </section>
@@ -37,6 +43,7 @@ function copy(text: string, id: string) {
           <li class="menu-title text-xs uppercase tracking-widest">Reference</li>
           <li><a href="#auth">Authentication</a></li>
           <li><a href="#agent-setup">Windows agent setup</a></li>
+          <li><a href="#local-reporting">Local job reporting</a></li>
           <li><a href="#ingest">Ingest runs</a></li>
           <li><a href="#endpoints">Endpoints</a></li>
           <li><a href="#webhooks">Webhooks</a></li>
@@ -58,10 +65,20 @@ function copy(text: string, id: string) {
             <p class="text-sm text-base-content/60">Create a workspace key with the <b>Agent execution</b> scope. On your execution host, open an administrator PowerShell terminal in the repository and run the installer. It also accepts a prebuilt executable from the agent distribution.</p>
             <pre class="overflow-x-auto rounded-lg bg-base-200 p-3 text-xs"><code>{{ installCommand }}</code></pre>
             <button class="btn btn-outline btn-sm self-start" @click="copy(installCommand, 'install')"><component :is="copied === 'install' ? Check : Copy" :size="14" /> {{ copied === 'install' ? 'Copied' : 'Copy install command' }}</button>
-            <p class="text-sm text-base-content/60">Paste the key at the hidden prompt. The installer persists settings and registers ReliableSchedulerAgent as a delayed automatic Windows service with restart actions.</p>
+            <p class="text-sm text-base-content/60">Paste the key at the hidden prompt. The installer installs the Rust execution worker and native C# WinForms client, persists settings and registers ReliableSchedulerAgent as a delayed automatic Windows service with restart actions.</p>
             <pre class="overflow-x-auto rounded-lg bg-base-200 p-3 text-xs"><code>Get-Service ReliableSchedulerAgent
 sc.exe qfailure ReliableSchedulerAgent</code></pre>
             <p class="text-sm text-base-content/60">For a remote client, use the reachable HTTPS address of the dashboard. Inspect the key's Last used timestamp and the service logs to verify connectivity.</p>
+            <p class="text-sm text-base-content/60">For local-only scheduling without a Cadence account or key, use the local-only installer. Open the WinForms client from the Start menu to configure local jobs and view worker status.</p>
+            <pre class="overflow-x-auto rounded-lg bg-base-200 p-3 text-xs"><code>{{ localInstallCommand }}</code></pre>
+          </div>
+        </div>
+
+        <div id="local-reporting" class="card border border-base-200 bg-base-100">
+          <div class="card-body">
+            <h2 class="card-title text-xl">Local job reporting</h2>
+            <p class="text-sm text-base-content/60">Local schedules execute from the Rust worker's SQLite journal, including during network outages. Connected services upload terminal run results to Cadence using their Agent execution key. Each result has a persistent client UUID and original run UUID, so a retry after a lost acknowledgement returns the existing result. Pending results remain in the local journal until confirmed.</p>
+            <p class="text-sm text-base-content/60">Cadence displays these jobs as disabled monitoring records. Configure their schedules and start local runs in the WinForms client. Web-managed jobs require a connected execution agent to claim them.</p>
           </div>
         </div>
 
