@@ -10,10 +10,27 @@ export default defineEventHandler(async (event) => {
     orderBy: { createdAt: 'asc' },
   })
   return {
-    user: { id: user.id, name: user.name, email: user.email, avatarColor: user.avatarColor, bio: user.bio, emailNotifications: user.emailNotifications },
+    user: {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      avatarColor: user.avatarColor,
+      bio: user.bio,
+      emailVerifiedAt: user.emailVerifiedAt,
+      emailVerified: Boolean(user.emailVerifiedAt),
+      emailNotifications: user.emailNotifications,
+      digestNotifications: user.digestNotifications,
+      weeklyNotifications: user.weeklyNotifications,
+      quotaNotifications: user.quotaNotifications,
+    },
     workspaces: memberships.map(m => ({
-      id: m.workspaceId, name: m.workspace.name, slug: m.workspace.slug,
-      plan: m.workspace.plan, role: m.role, subscription: m.workspace.subscription,
+      id: m.workspaceId,
+      name: m.workspace.name,
+      slug: m.workspace.slug,
+      description: m.workspace.description,
+      plan: m.workspace.plan,
+      role: m.role,
+      subscription: m.workspace.subscription,
     })),
   }
 })

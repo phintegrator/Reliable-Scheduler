@@ -5,8 +5,9 @@ useHead({ title: 'Log in' })
 const auth = useAuth()
 const toast = useToast()
 const route = useRoute()
-const email = ref('demo@cadence.dev')
-const password = ref('password123')
+const email = ref('')
+const password = ref('')
+const remember = ref(true)
 const show = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -15,18 +16,12 @@ async function submit() {
   error.value = ''
   loading.value = true
   try {
-    await auth.login(email.value, password.value)
+    await auth.login(email.value, password.value, remember.value)
     toast.success('Welcome back!')
     await navigateTo(String(route.query.redirect || '/dashboard'))
   } catch (e: any) {
     error.value = e?.data?.statusMessage || 'Could not log in'
   } finally { loading.value = false }
-}
-async function demo() {
-  email.value = 'demo@cadence.dev'
-  password.value = 'password123'
-  await nextTick()
-  await submit()
 }
 </script>
 
@@ -43,7 +38,7 @@ async function demo() {
       </fieldset>
       <fieldset class="fieldset">
         <legend class="fieldset-legend flex w-full items-center justify-between text-sm font-semibold">
-          <span>Password</span><NuxtLink to="/register" class="link link-primary text-xs font-medium">Forgot?</NuxtLink>
+          <span>Password</span><NuxtLink to="/forgot-password" class="link link-primary text-xs font-medium">Forgot?</NuxtLink>
         </legend>
         <label class="input w-full">
           <LockKeyhole :size="18" class="text-base-content/40" />
@@ -51,14 +46,12 @@ async function demo() {
           <button type="button" class="btn btn-ghost btn-xs" :aria-label="show ? 'Hide password' : 'Show password'" @click="show = !show"><component :is="show ? EyeOff : Eye" :size="17" /></button>
         </label>
       </fieldset>
-      <label class="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" class="checkbox checkbox-sm checkbox-primary" checked /> Keep me signed in for 30 days</label>
+      <label class="flex cursor-pointer items-center gap-2 text-sm"><input v-model="remember" type="checkbox" class="checkbox checkbox-sm checkbox-primary" /> Keep me signed in for 30 days</label>
       <button class="btn btn-primary w-full" :class="{ 'btn-disabled': loading }" type="submit">
         <span v-if="loading" class="loading loading-spinner loading-sm" />
         <template v-else>Log in <ArrowRight :size="17" /></template>
       </button>
     </form>
-    <div class="divider text-xs text-base-content/40">or</div>
-    <button class="btn btn-outline w-full gap-2" @click="demo">Explore the demo workspace <ArrowRight :size="16" /></button>
     <p class="mt-6 text-center text-sm text-base-content/60">New to Cadence? <NuxtLink to="/register" class="link link-primary font-semibold">Create an account</NuxtLink></p>
   </div>
 </template>

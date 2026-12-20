@@ -1,9 +1,17 @@
+import { can as roleCan } from '~~/shared/constants'
+
 export const useAuth = () => {
   const user = useState<any | null>('cadence:user', () => null)
   const workspaces = useState<any[]>('cadence:workspaces', () => [])
   const ready = useState<boolean>('cadence:auth-ready', () => false)
   const activeId = useCookie<string>('cadence_workspace', { maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', path: '/' })
   const activeWorkspace = computed(() => workspaces.value.find(w => w.id === activeId.value) || workspaces.value[0] || null)
+  const activeRole = computed(() => activeWorkspace.value?.role || 'VIEWER')
+
+  function can(permission: string) {
+    if (!activeWorkspace.value) return false
+    return roleCan(activeRole.value, permission)
+  }
 
   async function refresh() {
     try {
@@ -24,8 +32,8 @@ export const useAuth = () => {
     }
   }
 
-  async function login(email: string, password: string) {
-    const result = await $fetch<any>('/api/auth/login', { method: 'POST', body: { email, password } })
+  async function login(email: string, password: string, remember = true) {
+    const result = await $fetch<any>('/api/auth/login', { method: 'POST', body: { email, password, remember } })
     activeId.value = result.workspaceId || ''
     await refresh()
     return result
@@ -50,5 +58,5 @@ export const useAuth = () => {
     activeId.value = id
   }
 
-  return { user, workspaces, ready, activeId, activeWorkspace, refresh, login, register, logout, selectWorkspace }
+  return { user, workspaces, ready, activeId, activeWorkspace, activeRole, can, refresh, login, register, logout, selectWorkspace }
 }

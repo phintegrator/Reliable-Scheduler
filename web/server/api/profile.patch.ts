@@ -12,7 +12,21 @@ export default defineEventHandler(async (event) => {
     data.name = name
   }
   if ('bio' in body) data.bio = body.bio ? String(body.bio).slice(0, 300) : null
-  if ('avatarColor' in body) data.avatarColor = String(body.avatarColor)
-  if ('emailNotifications' in body) data.emailNotifications = Boolean(body.emailNotifications)
-  return db.user.update({ where: { id: user.id }, data })
+  if ('avatarColor' in body) {
+    const color = String(body.avatarColor || '')
+    if (!/^#[0-9a-f]{6}$/i.test(color)) throw createError({ statusCode: 400, statusMessage: 'Avatar color must be a hex color' })
+    data.avatarColor = color
+  }
+  for (const key of ['emailNotifications', 'digestNotifications', 'weeklyNotifications', 'quotaNotifications']) {
+    if (key in body) data[key] = Boolean(body[key])
+  }
+  return db.user.update({
+    where: { id: user.id },
+    data,
+    select: {
+      id: true, name: true, email: true, avatarColor: true, bio: true,
+      emailVerifiedAt: true, emailNotifications: true, digestNotifications: true,
+      weeklyNotifications: true, quotaNotifications: true,
+    },
+  })
 })

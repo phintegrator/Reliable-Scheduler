@@ -1,8 +1,13 @@
+import { randomBytes, createHash } from 'node:crypto'
 import { slugify } from '../../../shared/constants'
 import { db } from '../../utils/db'
 import { createSession, hashPassword, requireBody } from '../../utils/auth'
+import { enforceRateLimit } from '../../utils/rate-limit'
+import { appOrigin, sendMail } from '../../utils/mail'
+import { TOKEN_TYPES } from '../../utils/tokens'
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, 'auth:register', 10, 60 * 60 * 1000)
   const body = requireBody(await readBody(event)) as {
     name?: string; email?: string; password?: string; workspaceName?: string
   }
@@ -21,24 +26,51 @@ export default defineEventHandler(async (event) => {
   let i = 2
   while (await db.workspace.findUnique({ where: { slug } })) slug = `${baseSlug}-${i++}`
 
-  const user = await db.user.create({
-    data: { name, email, passwordHash: hashPassword(password) },
+  const passwordHash = await hashPassword(password)
+  const verifyRaw = randomBytes(32).toString('base64url')
+  const verifyHash = createHash('sha256').update(verifyRaw).digest('hex')
+  const month = new Date().toISOString().slice(0, 7)
+
+  const { user, workspace } = await db.$transaction(async (tx) => {
+    const createdUser = await tx.user.create({
+      data: { name, email, passwordHash },
+    })
+    const createdWorkspace = await tx.workspace.create({
+      data: { name: workspaceName, slug, ownerId: createdUser.id },
+    })
+    await tx.membership.create({ data: { userId: createdUser.id, workspaceId: createdWorkspace.id, role: 'OWNER' } })
+    await tx.subscription.create({
+      data: {
+        workspaceId: createdWorkspace.id,
+        currentPeriodEnd: new Date(Date.now() + 30 * 86400000),
+      },
+    })
+    await tx.usageRecord.create({ data: { workspaceId: createdWorkspace.id, month } })
+    await tx.authToken.create({
+      data: {
+        tokenHash: verifyHash,
+        userId: createdUser.id,
+        type: TOKEN_TYPES.VERIFY_EMAIL,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    })
+    return { user: createdUser, workspace: createdWorkspace }
   })
 
-  const workspace = await db.workspace.create({
-    data: { name: workspaceName, slug, ownerId: user.id },
-  })
-  await db.membership.create({ data: { userId: user.id, workspaceId: workspace.id, role: 'OWNER' } })
-  await db.subscription.create({
-    data: {
-      workspaceId: workspace.id,
-      currentPeriodEnd: new Date(Date.now() + 30 * 86400000),
-    },
-  })
-  await db.usageRecord.create({
-    data: { workspaceId: workspace.id, month: new Date().toISOString().slice(0, 7) },
-  })
+  await createSession(event, user.id, true)
 
-  await createSession(event, user.id)
-  return { id: user.id, name: user.name, email: user.email, workspaceId: workspace.id }
+  const verifyUrl = `${appOrigin(event)}/verify-email?token=${encodeURIComponent(verifyRaw)}`
+  await sendMail({
+    to: user.email,
+    subject: 'Verify your Cadence email',
+    text: `Welcome to Cadence, ${user.name}!\n\nVerify your email address to accept workspace invitations and recover your account:\n\n${verifyUrl}\n\nThis link expires in 24 hours.`,
+  }).catch(error => console.error('Could not send verification email:', error))
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    workspaceId: workspace.id,
+    verificationRequired: true,
+  }
 })

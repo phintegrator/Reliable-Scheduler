@@ -5,6 +5,7 @@ useHead({ title: 'Create account' })
 const auth = useAuth()
 const toast = useToast()
 const form = reactive({ name: '', email: '', password: '', workspaceName: '' })
+const agree = ref(false)
 const show = ref(false)
 const loading = ref(false)
 const error = ref('')
@@ -21,10 +22,11 @@ const strength = computed(() => {
 async function submit() {
   error.value = ''
   if (strength.value < 2) { error.value = 'Use at least 8 characters with a number or symbol'; return }
+  if (!agree.value) { error.value = 'Please accept the Terms of Service to continue'; return }
   loading.value = true
   try {
     await auth.register({ ...form })
-    toast.success('Workspace created — welcome to Cadence!')
+    toast.success('Workspace created. Check your email to verify your address.')
     await navigateTo('/dashboard')
   } catch (e: any) {
     error.value = e?.data?.statusMessage || 'Could not create account'
@@ -56,10 +58,10 @@ async function submit() {
         <label class="input w-full"><Building2 :size="18" class="text-base-content/40" /><input v-model="form.workspaceName" placeholder="Acme Automation" /></label>
       </fieldset>
       <label class="flex cursor-start items-start gap-2 py-1 text-xs text-base-content/60">
-        <input type="checkbox" class="checkbox checkbox-sm checkbox-primary" checked />
+        <input v-model="agree" type="checkbox" class="checkbox checkbox-sm checkbox-primary" />
         <span>I agree to the Terms of Service and Privacy Policy.</span>
       </label>
-      <button class="btn btn-primary w-full" type="submit" :class="{ 'btn-disabled': loading }">
+      <button class="btn btn-primary w-full" type="submit" :disabled="loading || !agree">
         <span v-if="loading" class="loading loading-spinner loading-sm" />
         <template v-else><Check :size="17" /> Create my workspace</template>
       </button>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   LayoutDashboard, ListTodo, ScrollText, BellRing, Users, KeyRound, CreditCard, Settings,
-  BookOpen, Activity, ChevronDown, Plus, LogOut, Menu, CirclePlus, Zap, X, Check,
+  BookOpen, Activity, ChevronDown, Plus, LogOut, Menu, CirclePlus, Zap, X, Check, ShieldAlert,
 } from '@lucide/vue'
 
 const auth = useAuth()
@@ -62,6 +62,20 @@ watch(workspaceMode, async (mode) => {
   if (!workspaceDialog.value?.open) workspaceDialog.value?.showModal()
   if (mode === 'create') workspaceInput.value?.focus()
 })
+
+const resendingVerification = ref(false)
+async function resendVerification() {
+  if (resendingVerification.value) return
+  resendingVerification.value = true
+  try {
+    const result = await $fetch<any>('/api/auth/resend-verification', { method: 'POST' })
+    toast.success(result.delivery === 'log'
+      ? 'Verification email written to the server outbox log.'
+      : 'Verification email sent. Check your inbox.')
+  } catch (e: any) {
+    toast.error(e?.data?.statusMessage || 'Could not send verification email')
+  } finally { resendingVerification.value = false }
+}
 
 function closeWorkspaceDialog() {
   workspaceMode.value = null
@@ -127,6 +141,14 @@ async function createWorkspace() {
         </header>
 
         <main class="mx-auto w-full max-w-[1600px] flex-1 p-3 pb-24 sm:p-6 sm:pb-28 lg:p-8 lg:pb-8">
+          <div v-if="auth.user.value && !auth.user.value.emailVerifiedAt" class="alert alert-warning mb-5 items-center text-sm">
+            <ShieldAlert :size="18" class="shrink-0" />
+            <span class="flex-1">Verify your email address to accept workspace invitations and recover your account.</span>
+            <button class="btn btn-sm btn-warning" :disabled="resendingVerification" @click="resendVerification">
+              <span v-if="resendingVerification" class="loading loading-spinner loading-xs" />
+              <span v-else>Resend email</span>
+            </button>
+          </div>
           <slot />
         </main>
       </div>

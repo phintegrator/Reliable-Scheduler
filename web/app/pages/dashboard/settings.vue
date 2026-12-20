@@ -10,34 +10,47 @@ const theme = useTheme()
 const tab = ref<'profile' | 'workspace' | 'appearance' | 'notifications' | 'danger'>('profile')
 const colors = ['#570df8', '#f000b8', '#37cdbe', '#ff9900', '#e11d48', '#0ea5e9', '#22c55e', '#64748b']
 
-const profile = reactive({ name: '', bio: '', avatarColor: '', emailNotifications: true })
+const profile = reactive({ name: '', bio: '', avatarColor: '' })
 const workspace = reactive({ name: '', description: '' })
 const prefs = reactive({ failures: true, digest: true, weekly: false, quota: true })
 
-watchEffect(() => {
-  if (auth.user.value && !profile.name) {
-    Object.assign(profile, {
-      name: auth.user.value.name, bio: auth.user.value.bio || '',
-      avatarColor: auth.user.value.avatarColor || colors[0], emailNotifications: auth.user.value.emailNotifications ?? true,
-    })
+function syncFromAuth() {
+  const user = auth.user.value
+  if (user) {
+    profile.name = user.name || ''
+    profile.bio = user.bio || ''
+    profile.avatarColor = user.avatarColor || colors[0]
+    prefs.failures = user.emailNotifications ?? true
+    prefs.digest = user.digestNotifications ?? true
+    prefs.weekly = user.weeklyNotifications ?? false
+    prefs.quota = user.quotaNotifications ?? true
   }
-  if (auth.activeWorkspace.value && !workspace.name) {
-    Object.assign(workspace, { name: auth.activeWorkspace.value.name, description: '' })
+  const current = auth.activeWorkspace.value
+  if (current) {
+    workspace.name = current.name || ''
+    workspace.description = current.description || ''
   }
-})
+}
+watch(() => [auth.user.value?.id, auth.activeId.value], syncFromAuth, { immediate: true })
 
 async function saveProfile() {
-  await api.patch('/api/profile', profile)
+  await api.patch('/api/profile', { name: profile.name, bio: profile.bio, avatarColor: profile.avatarColor })
   await auth.refresh()
   toast.success('Profile saved')
 }
 async function saveWorkspace() {
-  await api.patch(`/api/workspaces/${auth.activeId.value}`, workspace)
+  await api.patch(`/api/workspaces/${auth.activeId.value}`, { name: workspace.name, description: workspace.description.trim() || null })
   await auth.refresh()
   toast.success('Workspace saved')
 }
 async function savePrefs() {
-  await api.patch('/api/profile', { emailNotifications: prefs.failures })
+  await api.patch('/api/profile', {
+    emailNotifications: prefs.failures,
+    digestNotifications: prefs.digest,
+    weeklyNotifications: prefs.weekly,
+    quotaNotifications: prefs.quota,
+  })
+  await auth.refresh()
   toast.success('Notification preferences saved')
 }
 type ThemeItem = (typeof THEMES)[number]
@@ -85,12 +98,15 @@ const grouped = computed(() => {
             <div class="card-body">
               <h2 class="card-title text-lg">Workspace details</h2>
               <div class="mt-4 grid gap-3 sm:grid-cols-2">
-                <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Name</span><input v-model="workspace.name" class="input input-sm" /></label>
+                <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Name</span><input v-model="workspace.name" class="input input-sm" :disabled="!auth.can('workspace:update')" /></label>
                 <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Slug</span><input :value="auth.activeWorkspace.value?.slug" class="input input-sm" disabled /></label>
-                <label class="form-control sm:col-span-2"><span class="label-text text-xs font-bold uppercase tracking-wider">Description</span><textarea v-model="workspace.description" class="textarea textarea-sm" rows="2" placeholder="What is this workspace for?" /></label>
+                <label class="form-control sm:col-span-2"><span class="label-text text-xs font-bold uppercase tracking-wider">Description</span><textarea v-model="workspace.description" class="textarea textarea-sm" rows="2" placeholder="What is this workspace for?" :disabled="!auth.can('workspace:update')" /></label>
               </div>
               <div class="alert mt-4 text-sm"><Building2 :size="17" /> Workspace plan: <strong>{{ auth.activeWorkspace.value?.plan }}</strong> · Your role: <strong>{{ auth.activeWorkspace.value?.role }}</strong></div>
-              <div class="card-actions justify-end"><button class="btn btn-primary btn-sm gap-2" @click="saveWorkspace"><Check :size="15" /> Save workspace</button></div>
+              <div class="card-actions items-center justify-end gap-2">
+                <span v-if="!auth.can('workspace:update')" class="text-xs text-base-content/50">Only owners and admins can edit workspace details.</span>
+                <button v-if="auth.can('workspace:update')" class="btn btn-primary btn-sm gap-2" @click="saveWorkspace"><Check :size="15" /> Save workspace</button>
+              </div>
             </div>
           </div>
         </template>
