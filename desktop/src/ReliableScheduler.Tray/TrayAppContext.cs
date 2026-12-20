@@ -18,6 +18,8 @@ public sealed class TrayAppContext : ApplicationContext
     private DashboardForm? _dashboard;
     private long _lastEventId;
     private bool _pauseBusy;
+    private bool _polling;
+    private bool _exiting;
 
     public TrayAppContext(EventWaitHandle showRequest)
     {
@@ -107,7 +109,7 @@ public sealed class TrayAppContext : ApplicationContext
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Import failed", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         };
-        var miStart = new ToolStripMenuItem("Start execution worker");
+        var miStart = new ToolStripMenuItem(ClientRuntime.Standalone ? "Start execution worker" : "Start Windows service");
         miStart.Click += async (_, _) =>
         {
             try
@@ -119,7 +121,7 @@ public sealed class TrayAppContext : ApplicationContext
             }
             catch (Exception ex) { MessageBox.Show(ex.Message, "Start failed", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         };
-        var miStop = new ToolStripMenuItem("Stop execution worker");
+        var miStop = new ToolStripMenuItem(ClientRuntime.Standalone ? "Stop execution worker" : "Stop Windows service");
         miStop.Click += async (_, _) =>
         {
             if (MessageBox.Show("Stop the execution worker? Active commands may be interrupted. Queued runs remain saved and interruption policies apply on recovery.", "Stop worker", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
@@ -181,11 +183,16 @@ public sealed class TrayAppContext : ApplicationContext
         }
     }
 
+    private static string TrayText(string text) => text.Length <= 120 ? text : text[..117] + "…";
+
     private async Task PollAsync()
     {
+        if (_polling) return;
+        _polling = true;
         try
         {
             var events = await Task.Run(() => _ipc.GetEvents(_lastEventId));
+            if (_exiting) return;
             var muted = Settings.NotificationsMuted;
             foreach (var e in events)
             {
@@ -196,16 +203,18 @@ public sealed class TrayAppContext : ApplicationContext
             }
 
             var status = await Task.Run(() => _ipc.Ping());
+            if (_exiting) return;
             _miPause.Text = status.Paused ? "Resume scheduler" : "Pause scheduler";
             _miPause.Image = UiIcons.Get(status.Paused ? "resume" : "pause");
-            _icon.Text = status.Paused
+            _icon.Text = TrayText(status.Paused
                 ? "Reliable Scheduler: paused"
-                : $"Reliable Scheduler: running ({status.JobCount} job{(status.JobCount == 1 ? "" : "s")})";
+                : $"Reliable Scheduler: running ({status.JobCount} job{(status.JobCount == 1 ? "" : "s")})");
         }
         catch
         {
-            _icon.Text = "Reliable Scheduler: service unreachable";
+            if (!_exiting) _icon.Text = "Reliable Scheduler: service unreachable";
         }
+        finally { _polling = false; }
     }
 
     private void ShowWarning(string message)
@@ -215,7 +224,9 @@ public sealed class TrayAppContext : ApplicationContext
 
     private void ExitApp()
     {
+        _exiting = true;
         _pollTimer.Stop();
+        _pollTimer.Dispose();
         _showTimer.Stop();
         _showTimer.Dispose();
         _icon.Visible = false;

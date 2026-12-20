@@ -22,17 +22,38 @@ public sealed class DashboardForm : Form
     private readonly Button _btnPause = UiTheme.MakeButton("Pause", primary: true);
     private readonly Button _btnAdd = UiTheme.MakeButton("Add job", primary: true);
     private readonly Button _btnEdit = UiTheme.MakeButton("Edit job");
-    private readonly Button _btnDelete = UiTheme.MakeButton("Delete job");
+    private readonly Button _btnDelete = UiTheme.MakeButton("Delete job", danger: true);
     private readonly Button _btnRunNow = UiTheme.MakeButton("Run now");
     private readonly Button _btnEnable = UiTheme.MakeButton("Disable job");
     private readonly Button _btnHistory = UiTheme.MakeButton("History");
     private readonly Button _btnRefresh = UiTheme.MakeButton("Refresh");
+    private readonly TextBox _search = new()
+    {
+        Width = 190,
+        PlaceholderText = "Filter jobs…",
+        AccessibleName = "Filter jobs",
+    };
+    private readonly ComboBox _cboFilter = new()
+    {
+        DropDownStyle = ComboBoxStyle.DropDownList,
+        Width = 128,
+        AccessibleName = "Filter jobs by state",
+    };
+    private readonly Label _noticeLabel = new()
+    {
+        AutoSize = true,
+        Font = UiTheme.BodyBold,
+        ForeColor = UiTheme.OkText,
+        Visible = false,
+    };
+    private readonly System.Windows.Forms.Timer _noticeTimer = new() { Interval = 5000 };
     private readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 2_000 };
     private Guid? _selectedJobId;
     private bool _paused;
     private int _activeRuns;
     private bool _serviceReachable;
     private bool _refreshing;
+    private bool _uiReady;
     private JobSummary[] _lastJobs = [];
     private readonly Label _emptyLabel = new();
     private readonly ToolTip _tips = new();
@@ -48,8 +69,8 @@ public sealed class DashboardForm : Form
         Text = "Reliable Scheduler";
         Icon = UiIcons.AppIcon;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1040, 650);
-        MinimumSize = new Size(980, 620);
+        ClientSize = new Size(1220, 720);
+        MinimumSize = new Size(1160, 680);
         BackColor = UiTheme.PageBg;
         Font = UiTheme.Body;
         KeyPreview = true;
@@ -57,7 +78,10 @@ public sealed class DashboardForm : Form
         UiTheme.ModernizeWindow(this);
 
         BuildUi();
+        UiTheme.ApplyInputTheme(this);
+        _uiReady = true;
 
+        _noticeTimer.Tick += (_, _) => { _noticeTimer.Stop(); _noticeLabel.Visible = false; };
         _refreshTimer.Tick += async (_, _) => await RefreshAsync();
         _refreshTimer.Start();
         Load += async (_, _) => await RefreshAsync();
@@ -67,6 +91,7 @@ public sealed class DashboardForm : Form
     {
         // ---- header: title, status pill, detail, Pause ----
         var header = new Panel { Dock = DockStyle.Top, Height = 104, BackColor = UiTheme.CardBg };
+        header.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 1, BackColor = UiTheme.CardBorder });
 
         var title = new Label
         {
@@ -100,46 +125,81 @@ public sealed class DashboardForm : Form
         header.Controls.Add(_detailLabel);
 
         header.Controls.Add(_btnPause);
+        var connection = UiTheme.MakeButton("Cadence setup");
+        connection.Enabled = !ClientRuntime.Standalone;
+        connection.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        connection.Click += (_, _) => { using var dialog = new CadenceConnectionForm(); dialog.ShowDialog(this); };
+        header.Controls.Add(connection);
         _btnPause.Location = new Point(910, 21);
+        connection.Location = new Point(_btnPause.Left - connection.Width - 10, 21);
         _btnPause.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _btnPause.Click += async (_, _) => await TogglePauseAsync();
         header.Resize += (_, _) =>
         {
             _btnPause.Left = header.ClientSize.Width - _btnPause.Width - 28;
-            _detailLabel.Width = Math.Max(100, _btnPause.Left - _detailLabel.Left - 24);
+            connection.Location = new Point(_btnPause.Left - connection.Width - 10, 21);
+            _detailLabel.Width = Math.Max(100, connection.Left - _detailLabel.Left - 24);
         };
 
-        // ---- toolbar: two grouped action sets ----
-        var toolbar = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = UiTheme.PageBg };
+        // ---- toolbar: grouped action sets + live filtering ----
+        var toolbar = new Panel { Dock = DockStyle.Top, Height = 70, BackColor = UiTheme.PageBg };
         var managePanel = ButtonGroup("MANAGE JOBS", _btnAdd, _btnEdit, _btnDelete);
         var runPanel = ButtonGroup("RUN AND INSPECT", _btnRunNow, _btnEnable, _btnHistory, _btnRefresh);
         var groups = new FlowLayoutPanel
         {
-            Location = new Point(24, 6),
+            Location = new Point(24, 8),
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             WrapContents = false,
             Margin = new Padding(0),
+            BackColor = Color.Transparent,
         };
         groups.Controls.Add(managePanel);
         groups.Controls.Add(UiTheme.MakeSeparator(40));
         groups.Controls.Add(runPanel);
         toolbar.Controls.Add(groups);
 
+        _cboFilter.Items.AddRange(["All jobs", "Enabled", "Needs attention", "Disabled"]);
+        _cboFilter.SelectedIndex = 0;
+        var filters = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+        };
+        filters.Controls.Add(new Label
+        {
+            Text = "FILTER",
+            AutoSize = true,
+            Font = UiTheme.Caption,
+            ForeColor = UiTheme.TextMuted,
+            Margin = new Padding(0, 10, 6, 0),
+        });
+        _search.Margin = new Padding(0, 2, 8, 0);
+        _cboFilter.Margin = new Padding(0, 2, 0, 0);
+        filters.Controls.Add(_search);
+        filters.Controls.Add(_cboFilter);
+        toolbar.Controls.Add(filters);
+        toolbar.Resize += (_, _) => filters.Location = new Point(Math.Max(24, toolbar.ClientSize.Width - filters.Width - 24), 24);
+        filters.HandleCreated += (_, _) => filters.Location = new Point(Math.Max(24, toolbar.ClientSize.Width - filters.Width - 24), 24);
+
         var metrics = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 96,
+            Height = 104,
             ColumnCount = 4,
             RowCount = 1,
             BackColor = UiTheme.PageBg,
-            Padding = new Padding(24, 2, 24, 6),
+            Padding = new Padding(24, 4, 24, 10),
         };
         for (var i = 0; i < 4; i++) metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
         var tiles = new[] { _metricJobs, _metricRunning, _metricAttention, _metricNext };
         for (var i = 0; i < tiles.Length; i++)
         {
-            var slot = new Panel { Dock = DockStyle.Fill, Padding = new Padding(i == 0 ? 0 : 5, 0, i == 3 ? 0 : 5, 0) };
+            var slot = new Panel { Dock = DockStyle.Fill, Padding = new Padding(i == 0 ? 0 : 6, 0, i == 3 ? 0 : 6, 0), BackColor = Color.Transparent };
             tiles[i].Dock = DockStyle.Fill;
             slot.Controls.Add(tiles[i]);
             metrics.Controls.Add(slot, i, 0);
@@ -164,8 +224,9 @@ public sealed class DashboardForm : Form
         _grid.Columns.Add(MakeCol("colResult", "Last result", "Result", 90, center: true));
         _grid.Columns.Add(MakeCol("colLastRun", "Last run", "LastRun", 120));
         _grid.Columns.Add(MakeCol("colEnabled", "Enabled", "Enabled", 65, center: true));
+        _grid.KeyDown += GridKeyDown;
 
-        var gridCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(1) };
+        var gridCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(8) };
         _grid.Dock = DockStyle.Fill;
         gridCard.Controls.Add(_grid);
         _emptyLabel.Dock = DockStyle.Fill;
@@ -175,22 +236,42 @@ public sealed class DashboardForm : Form
         _emptyLabel.BackColor = UiTheme.CardBg;
         _emptyLabel.Visible = false;
         gridCard.Controls.Add(_emptyLabel);
+        _emptyLabel.BringToFront();
 
-        var details = new GroupBox
+        var details = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12) };
+        var detailLayout = new TableLayoutPanel
         {
-            Text = "Selected job",
             Dock = DockStyle.Fill,
-            Font = UiTheme.BodyBold,
-            BackColor = UiTheme.PageBg,
-            Padding = new Padding(10, 8, 10, 10),
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
         };
+        detailLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        detailLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        detailLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        detailLayout.Controls.Add(new Label
+        {
+            Text = "SELECTED JOB",
+            Dock = DockStyle.Fill,
+            Font = UiTheme.Caption,
+            ForeColor = UiTheme.Accent,
+            TextAlign = ContentAlignment.MiddleLeft,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+        }, 0, 0);
         var detailRows = new TableLayoutPanel
         {
-            Dock = DockStyle.Top,
-            AutoSize = true,
+            Dock = DockStyle.Fill,
             ColumnCount = 1,
-            Padding = new Padding(8, 8, 8, 0),
+            RowCount = 0,
+            AutoScroll = true,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 6, 0, 0),
+            Margin = Padding.Empty,
         };
+        detailRows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _selectionName.Font = UiTheme.CardTitle;
         _selectionName.ForeColor = UiTheme.Text;
         AddDetail(detailRows, _selectionName, 28, heading: true);
@@ -201,7 +282,8 @@ public sealed class DashboardForm : Form
         AddDetail(detailRows, _selectionResult, 26);
         AddDetail(detailRows, _selectionProgram, 45);
         AddDetail(detailRows, _selectionPolicy, 36);
-        details.Controls.Add(detailRows);
+        detailLayout.Controls.Add(detailRows, 0, 1);
+        details.Controls.Add(detailLayout);
 
         var workspace = new TableLayoutPanel
         {
@@ -222,33 +304,40 @@ public sealed class DashboardForm : Form
 
         var gridWrap = new Panel { Dock = DockStyle.Fill, BackColor = UiTheme.PageBg, Padding = new Padding(24, 2, 24, 6) };
         gridWrap.Controls.Add(workspace);
-        var section = new Panel { Dock = DockStyle.Top, Height = 25, BackColor = UiTheme.PageBg };
+        var section = new Panel { Dock = DockStyle.Top, Height = 28, BackColor = UiTheme.PageBg };
         section.Controls.Add(new Label
         {
             Text = "SCHEDULED JOBS",
             AutoSize = true,
             Font = UiTheme.Caption,
             ForeColor = UiTheme.Accent,
-            Location = new Point(2, 5),
+            Location = new Point(2, 6),
         });
-        section.Controls.Add(new Label
+        var sectionHint = new Label
         {
-            Text = "Double-click a job to edit",
+            Text = "Enter or double-click to edit",
             AutoSize = true,
-            Font = UiTheme.Caption,
+            Font = UiTheme.Small,
             ForeColor = UiTheme.TextMuted,
             Anchor = AnchorStyles.Top | AnchorStyles.Right,
-            Location = new Point(700, 5),
-        });
+        };
+        section.Controls.Add(sectionHint);
+        void PositionSectionHint() => sectionHint.Location = new Point(Math.Max(2, section.ClientSize.Width - sectionHint.Width - 2), 4);
+        section.Resize += (_, _) => PositionSectionHint();
+        sectionHint.HandleCreated += (_, _) => PositionSectionHint();
         gridWrap.Controls.Add(section);
 
-        // ---- bottom summary ----
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 30, BackColor = UiTheme.PageBg };
+        // ---- bottom summary + inline action feedback ----
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = UiTheme.PageBg };
         _summaryLabel.AutoSize = true;
         _summaryLabel.ForeColor = UiTheme.TextMuted;
         _summaryLabel.Font = UiTheme.Small;
-        _summaryLabel.Location = new Point(24, 6);
+        _summaryLabel.Location = new Point(24, 9);
         bottom.Controls.Add(_summaryLabel);
+        bottom.Controls.Add(_noticeLabel);
+        void PositionNotice() => _noticeLabel.Location = new Point(Math.Max(24, bottom.ClientSize.Width - _noticeLabel.Width - 24), 7);
+        bottom.Resize += (_, _) => PositionNotice();
+        _noticeLabel.SizeChanged += (_, _) => PositionNotice();
 
         // dock order: fill first, then bottom, then top panels (later-added docks first)
         Controls.Add(gridWrap);
@@ -277,6 +366,10 @@ public sealed class DashboardForm : Form
         _tips.SetToolTip(_btnDelete, "Delete the selected job after confirmation");
         _tips.SetToolTip(_btnRunNow, "Run the selected job once immediately");
         _tips.SetToolTip(_btnHistory, "Inspect attempts and logs for the selected job");
+        _search.TextChanged += (_, _) => ApplyFilter();
+        _cboFilter.SelectedIndexChanged += (_, _) => ApplyFilter();
+        _tips.SetToolTip(_search, "Filter jobs by name, schedule or program (Ctrl+F)");
+        _tips.SetToolTip(_cboFilter, "Show all, enabled, needs-attention or disabled jobs");
     }
 
     private static Panel ButtonGroup(string caption, params Button[] buttons)
@@ -374,30 +467,7 @@ public sealed class DashboardForm : Form
         if (IsDisposed) return;
 
         _selectedJobId = SelectedJob()?.Job.Id;
-
-        var firstVisible = _grid.FirstDisplayedScrollingRowIndex;
-        var rows = jobs.Select(JobRow.From).ToList();
-        _grid.DataSource = rows;
-        _emptyLabel.Text = _serviceReachable
-            ? "No jobs yet. Select Add to schedule your first job."
-            : "Scheduler is offline. Start the service, then select Refresh.";
-        _emptyLabel.Visible = rows.Count == 0;
-
-        // Restore selection
-        if (_selectedJobId is not null)
-        {
-            foreach (DataGridViewRow r in _grid.Rows)
-            {
-                if (r.DataBoundItem is JobRow jr && jr.Id == _selectedJobId)
-                {
-                    _grid.CurrentCell = r.Cells[0];
-                    break;
-                }
-            }
-        }
-
-        if (firstVisible >= 0 && firstVisible < _grid.Rows.Count)
-            _grid.FirstDisplayedScrollingRowIndex = firstVisible;
+        BindJobs(jobs);
 
         // Status area
         if (status is not null)
@@ -435,8 +505,80 @@ public sealed class DashboardForm : Form
         _metricNext.SetValue(soonest is null ? "--:--" : soonest.Value.ToString("HH:mm"));
         var reporting = status?.ReportStatus switch { "local only" => "Local only", "connected" => $"Reporting connected ({status?.PendingReports ?? 0} pending)", _ => $"Reporting pending ({status?.PendingReports ?? 0})" };
         _summaryLabel.Text = _serviceReachable
-            ? $"Updated {DateTime.Now:HH:mm:ss}   |   {reporting}   |   Refresh every 2s   |   F5 refresh   |   Ctrl+N add job"
-            : "Worker offline | Displayed values are from the last successful refresh | Use the tray menu to start the worker";
+            ? $"Updated {DateTime.Now:HH:mm:ss}  ·  {reporting}  ·  F5 refresh · Ctrl+N add · Ctrl+E edit · Ctrl+F filter"
+            : "Worker offline · Displayed values are from the last successful refresh · Use the tray menu to start the worker";
+
+        UpdateButtonStates();
+        UpdateSelectionDetails();
+    }
+
+    private void ShowNotice(string message, bool error = false)
+    {
+        if (IsDisposed) return;
+        _noticeLabel.Text = message;
+        _noticeLabel.ForeColor = error ? UiTheme.ErrText : UiTheme.OkText;
+        _noticeLabel.Visible = true;
+        _noticeTimer.Stop();
+        _noticeTimer.Start();
+    }
+
+    private void ApplyFilter()
+    {
+        if (!_uiReady || IsDisposed) return;
+        _selectedJobId = SelectedJob()?.Job.Id;
+        BindJobs(_lastJobs);
+    }
+
+    private List<JobSummary> FilterJobs(IReadOnlyList<JobSummary> jobs)
+    {
+        IEnumerable<JobSummary> query = jobs;
+        query = _cboFilter.SelectedIndex switch
+        {
+            1 => query.Where(j => j.Job.Enabled),
+            2 => query.Where(j => j.ValidationError is not null || j.Job.LastStatus is RunStatus.Failed or RunStatus.Timeout or RunStatus.Interrupted),
+            3 => query.Where(j => !j.Job.Enabled),
+            _ => query,
+        };
+        var text = _search.Text.Trim();
+        if (text.Length > 0)
+        {
+            query = query.Where(j =>
+                j.Job.Name.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                j.ScheduleText.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                j.Job.ExePath.Contains(text, StringComparison.OrdinalIgnoreCase));
+        }
+        return query.ToList();
+    }
+
+    private void BindJobs(IReadOnlyList<JobSummary> jobs)
+    {
+        if (IsDisposed) return;
+        var firstVisible = _grid.Rows.Count > 0 ? _grid.FirstDisplayedScrollingRowIndex : -1;
+        var filtered = FilterJobs(jobs);
+        var rows = filtered.Select(JobRow.From).ToList();
+        _grid.DataSource = rows;
+        _emptyLabel.Text = !_serviceReachable
+            ? "Scheduler is offline. Start the service, then select Refresh."
+            : jobs.Count == 0
+                ? "No jobs yet. Select Add job to schedule your first job."
+                : "No jobs match the current filter. Clear the filter to see all jobs.";
+        _emptyLabel.Visible = rows.Count == 0;
+        if (_emptyLabel.Visible) _emptyLabel.BringToFront();
+
+        if (_selectedJobId is { } selectedId)
+        {
+            foreach (DataGridViewRow row in _grid.Rows)
+            {
+                if (row.DataBoundItem is JobRow jobRow && jobRow.Id == selectedId)
+                {
+                    _grid.CurrentCell = row.Cells[0];
+                    break;
+                }
+            }
+        }
+
+        if (firstVisible >= 0 && firstVisible < _grid.Rows.Count)
+            _grid.FirstDisplayedScrollingRowIndex = firstVisible;
 
         UpdateButtonStates();
         UpdateSelectionDetails();
@@ -504,6 +646,41 @@ public sealed class DashboardForm : Form
             e.Handled = true;
             await EditJobAsync(null);
         }
+        else if (e.Control && e.KeyCode == Keys.F)
+        {
+            e.Handled = true;
+            _search.Focus();
+            _search.SelectAll();
+        }
+        else if (e.Control && e.KeyCode == Keys.E)
+        {
+            e.Handled = true;
+            await EditJobAsync(SelectedJob());
+        }
+        else if (e.Control && e.KeyCode == Keys.R)
+        {
+            e.Handled = true;
+            await RunSelectedNowAsync();
+        }
+        else if (e.Control && e.KeyCode == Keys.H)
+        {
+            e.Handled = true;
+            OpenHistory();
+        }
+        else if (e.KeyCode == Keys.Escape && (_search.Focused || _search.Text.Length > 0))
+        {
+            e.Handled = true;
+            if (_search.Text.Length > 0) _search.Text = "";
+            _grid.Focus();
+        }
+    }
+
+    private async void GridKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode != Keys.Enter) return;
+        e.Handled = true;
+        e.SuppressKeyPress = true;
+        await EditJobAsync(SelectedJob());
     }
 
     private void UpdateButtonStates()
@@ -537,6 +714,7 @@ public sealed class DashboardForm : Form
             var saved = await Task.Run(() => _ipc.SaveJob(editor.Result!));
             await RefreshAsync();
             SelectJob(saved.Id);
+            ShowNotice($"{saved.Name} saved · scheduling {(saved.Enabled ? "enabled" : "disabled")}.");
         }
         catch (Exception ex)
         {
@@ -564,6 +742,7 @@ public sealed class DashboardForm : Form
             _actionBusy = true; UpdateButtonStates();
             await Task.Run(() => _ipc.DeleteJob(job.Job.Id));
             await RefreshAsync();
+            ShowNotice($"Deleted “{job.Job.Name}”. Run history was kept.");
         }
         catch (Exception ex)
         {
@@ -584,6 +763,7 @@ public sealed class DashboardForm : Form
             _actionBusy = true; UpdateButtonStates();
             await Task.Run(() => _ipc.RunNow(job.Job.Id));
             await RefreshAsync();
+            ShowNotice($"Queued “{job.Job.Name}” to run now.");
             using var history = new RunHistoryForm(job.Job, _ipc);
             history.ShowDialog(this);
         }
@@ -604,6 +784,7 @@ public sealed class DashboardForm : Form
             var target = !job.Job.Enabled;
             await Task.Run(() => _ipc.SetEnabled(job.Job.Id, target));
             await RefreshAsync();
+            ShowNotice($"{job.Job.Name} {(target ? "enabled" : "disabled")}.");
         }
         catch (Exception ex)
         {
@@ -637,6 +818,7 @@ public sealed class DashboardForm : Form
             }
             await Task.Run(() => _ipc.SetPaused(!current.Paused));
             await RefreshAsync();
+            ShowNotice(current.Paused ? "Scheduler resumed." : "Scheduler paused. Scheduled runs will wait until you resume.");
         }
         catch (Exception ex)
         {
@@ -669,6 +851,8 @@ public sealed class DashboardForm : Form
     {
         _refreshTimer.Stop();
         _refreshTimer.Dispose();
+        _noticeTimer.Stop();
+        _noticeTimer.Dispose();
         _tips.Dispose();
         base.OnFormClosed(e);
     }

@@ -10,6 +10,14 @@ public sealed class JobEditorForm : Form
 {
     public JobDefinition? Result { get; private set; }
     private readonly Button _btnSave = UiTheme.MakeButton("Save job", primary: true);
+    private readonly Label _lblValidation = new()
+    {
+        Dock = DockStyle.Fill,
+        AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleLeft,
+        Font = UiTheme.Small,
+        ForeColor = UiTheme.TextMuted,
+    };
     private readonly ToolTip _tips = new();
 
     private readonly JobDefinition? _existing;
@@ -44,7 +52,7 @@ public sealed class JobEditorForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
-        ClientSize = new Size(720, 660);
+        ClientSize = new Size(760, 700);
         BackColor = UiTheme.PageBg;
         Font = UiTheme.Body;
         UiTheme.ModernizeWindow(this);
@@ -133,14 +141,28 @@ public sealed class JobEditorForm : Form
         root.Controls.Add(action);
         root.Controls.Add(reliability);
 
-        // --- Buttons ---
+        // --- Footer: live validation + actions ---
+        var footer = new TableLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 58,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = UiTheme.PageBg,
+            Padding = new Padding(16, 10, 16, 10),
+            Margin = Padding.Empty,
+        };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 224));
+        footer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var buttons = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.RightToLeft,
-            Dock = DockStyle.Bottom,
-            Height = 50,
-            BackColor = UiTheme.PageBg,
-            Padding = new Padding(16, 8, 16, 8),
+            Dock = DockStyle.Fill,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
         };
         var btnCancel = UiTheme.MakeButton("Cancel");
         btnCancel.DialogResult = DialogResult.Cancel;
@@ -150,12 +172,13 @@ public sealed class JobEditorForm : Form
         btnOk.Click += (_, _) => Save();
         buttons.Controls.Add(btnCancel);
         buttons.Controls.Add(btnOk);
-        buttons.Controls.Add(new Label { Width = 8 });
+        footer.Controls.Add(_lblValidation, 0, 0);
+        footer.Controls.Add(buttons, 1, 0);
         AcceptButton = btnOk;
         CancelButton = btnCancel;
 
         Controls.Add(root);
-        Controls.Add(buttons);
+        Controls.Add(footer);
 
         if (existing is not null) FillFrom(existing);
         else _cboType.SelectedIndex = 1; // interval
@@ -174,11 +197,12 @@ public sealed class JobEditorForm : Form
         var group = new GroupBox
         {
             Text = title,
-            Width = 676,
+            Width = 704,
             Height = 100,
-            Font = UiTheme.BodyBold,
+            Font = UiTheme.CardTitle,
             ForeColor = UiTheme.Text,
-            BackColor = UiTheme.PageBg,
+            BackColor = UiTheme.CardBg,
+            FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 0, 0, 12),
         };
         content = new FlowLayoutPanel
@@ -186,9 +210,10 @@ public sealed class JobEditorForm : Form
             FlowDirection = FlowDirection.TopDown,
             AutoSize = true,
             WrapContents = false,
-            Location = new Point(12, 23),
+            Location = new Point(14, 25),
             Margin = Padding.Empty,
             Font = UiTheme.Body,
+            BackColor = Color.Transparent,
         };
         group.Controls.Add(content);
         return group;
@@ -377,6 +402,8 @@ public sealed class JobEditorForm : Form
             : null;
         _btnSave.Enabled = reason is null;
         _tips.SetToolTip(_btnSave, reason ?? "Save this job and its schedule");
+        _lblValidation.Text = reason ?? "Ready to save. The schedule takes effect when you save.";
+        _lblValidation.ForeColor = reason is null ? UiTheme.OkText : UiTheme.TextMuted;
     }
 
     private void Save()
