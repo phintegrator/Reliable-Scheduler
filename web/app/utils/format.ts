@@ -1,3 +1,6 @@
+import { fromCron, weekdays } from './schedule'
+import { describeCronField, splitCron } from './cron-builder'
+
 export function formatNumber(value: number | null | undefined): string {
   if (value == null) return '—'
   if (value >= 1_000_000) return (value / 1_000_000).toFixed(1).replace(/\.0$/, '') + 'M'
@@ -60,13 +63,23 @@ export function clamp(value: number, min: number, max: number): number {
 }
 
 export function cronDescription(cron: string): string {
-  const parts = cron.trim().split(/\s+/)
-  if (parts.length !== 5) return 'Custom schedule'
-  const [min, hour, dom, month, dow] = parts
-  if (min === '*' && hour === '*' && dom === '*' && month === '*' && dow === '*') return 'Every minute'
-  if (min?.startsWith('*/') && hour === '*' && dom === '*' && month === '*' && dow === '*') return `Every ${min.slice(2)} minutes`
-  if (hour?.startsWith('*/') && min === '0' && dom === '*' && month === '*' && dow === '*') return `Every ${hour.slice(2)} hours`
-  if (min !== '*' && hour !== '*' && dom === '*' && month === '*' && dow === '*') return `Daily at ${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`
-  if (dow !== '*' && dom === '*') return `Weekly (${dow}) at ${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`
-  return 'Custom cron schedule'
+  const schedule = fromCron(cron)
+  if (!schedule) {
+    const fields = splitCron(cron)
+    if (!fields) return 'Custom cron schedule'
+    const and = fields[4].startsWith('+')
+    const dayOfWeek = and ? fields[4].slice(1) : fields[4]
+    const restricted = (value: string) => value !== '*' && value !== '?'
+    const time = `${restricted(fields[0]) ? `Minutes ${describeCronField(fields[0], 0)}` : 'Every minute'} · ${restricted(fields[1]) ? `Hours ${describeCronField(fields[1], 1)}` : 'Every hour'}`
+    const month = restricted(fields[3]) ? ` · Months ${describeCronField(fields[3], 3)}` : ''
+    const days = [restricted(fields[2]) ? `Month days ${describeCronField(fields[2], 2)}` : '', restricted(dayOfWeek) ? `Weekdays ${describeCronField(dayOfWeek, 4)}` : ''].filter(Boolean)
+    return time + month + (days.length ? ` · ${days.join(and ? ' AND ' : ' OR ')}` : '')
+  }
+  const { frequency, interval, time, days, monthDay } = schedule
+  if (frequency === 'minutes') return interval === 1 ? 'Every minute' : `Every ${interval} minutes`
+  if (frequency === 'hours') return interval === 1 ? 'Every hour' : `Every ${interval} hours`
+  if (frequency === 'daily') return `Daily at ${time}`
+  if (frequency === 'monthly') return `Monthly on day ${monthDay} at ${time}`
+  if (days.length === 5 && days.every((day, index) => day === index + 1)) return `Weekdays at ${time}`
+  return `${days.map(day => weekdays[day].slice(0, 3)).join(', ')} at ${time}`
 }

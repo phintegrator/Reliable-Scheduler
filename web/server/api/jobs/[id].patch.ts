@@ -20,13 +20,14 @@ export default defineEventHandler(async (event) => {
     const value = body[key]
     if (key === 'name' && String(value || '').trim().length < 2) throw createError({ statusCode: 400, statusMessage: 'Job name is required' })
     if (key === 'command' && !String(value || '').trim()) throw createError({ statusCode: 400, statusMessage: 'A command is required' })
-    data[key] = key === 'description' || key === 'workingDir' || key === 'projectId'
+    data[key] = key === 'schedule' || key === 'timezone' ? value : key === 'description' || key === 'workingDir' || key === 'projectId'
       ? (value ? String(value) : null)
       : key === 'enabled' ? Boolean(value) : key === 'timeoutSec' || key === 'retries' || key === 'retryDelaySec' ? Number(value) : String(value)
   }
   if ('tags' in body) data.tags = JSON.stringify(Array.isArray(body.tags) ? body.tags : [])
 
   validateJobConfig({ ...existing, ...data })
+  if ('schedule' in data) data.schedule = data.schedule.trim()
   if (['schedule', 'timezone', 'enabled'].some(key => key in data)) data.scheduleCursor = new Date()
   const job = await db.job.update({ where: { id }, data })
   await audit(event, workspace.id, 'job.update', job.name, { changes: Object.keys(data) })

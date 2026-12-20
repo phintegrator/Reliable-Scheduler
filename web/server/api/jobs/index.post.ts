@@ -21,14 +21,16 @@ export default defineEventHandler(async (event) => {
     if (!project) throw createError({ statusCode: 400, statusMessage: 'Project not found in this workspace' })
   }
   const catchUpPolicy = CATCH_UP_POLICIES.includes(body.catchUpPolicy) ? body.catchUpPolicy : 'RUN_ONCE'
+  const schedule = 'schedule' in body ? body.schedule : '0 * * * *'
+  const timezone = 'timezone' in body ? body.timezone : 'UTC'
 
-  validateJobConfig({ schedule: String(body.schedule || '0 * * * *'), timezone: String(body.timezone || 'UTC'), timeoutSec: Number(body.timeoutSec ?? 300), retries: Number(body.retries ?? 2), retryDelaySec: Number(body.retryDelaySec ?? 60), catchUpPolicy })
+  validateJobConfig({ schedule, timezone, timeoutSec: Number(body.timeoutSec ?? 300), retries: Number(body.retries ?? 2), retryDelaySec: Number(body.retryDelaySec ?? 60), catchUpPolicy })
   const job = await db.job.create({
     data: {
       name,
       description: body.description ? String(body.description) : null,
-      schedule: String(body.schedule || '0 * * * *'),
-      timezone: String(body.timezone || 'UTC'),
+      schedule: schedule.trim(),
+      timezone,
       command,
       workingDir: body.workingDir ? String(body.workingDir) : null,
       timeoutSec: Number(body.timeoutSec ?? 300),
