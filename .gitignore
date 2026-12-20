@@ -18,3 +18,6 @@ dist/
 Thumbs.db
 Desktop.ini
 /agent/target/
+
+# Local Kilo tooling
+.kilo/
