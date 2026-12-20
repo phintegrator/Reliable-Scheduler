@@ -26,7 +26,11 @@ const server = createServer(async (req, res) => {
     res.writeHead(403).end('{}')
     return
   }
-  if (req.url === '/api/agent/claim') {
+  if (req.url === '/api/agent/status') {
+    res.end(JSON.stringify({ workspaceId: 'restart-smoke-workspace', scope: 'agent:execute' }))
+  } else if (req.url === '/api/agent/local-jobs') {
+    res.end(JSON.stringify({ accepted: true }))
+  } else if (req.url === '/api/agent/claim') {
     claimCount++
     let run = claimCount === 1 ? {
       id: 'restart-smoke',

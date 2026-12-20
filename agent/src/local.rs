@@ -509,6 +509,9 @@ impl Store {
         let tx = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Rebind unacknowledged outbox rows when the URL/workspace target changes so
+        // queued results are not stranded behind an unreachable previous target.
+        tx.execute("UPDATE local_reports SET target=? WHERE acknowledged=0 AND target<>?",[target,target])?;
         tx.execute("INSERT OR IGNORE INTO local_reports(run_id,target) SELECT id,? FROM local_runs WHERE status IN ('SUCCESS','FAILED','TIMEOUT','INTERRUPTED','SKIPPED')",[target])?;
         let client_id = tx.query_row(
             "SELECT value FROM local_state WHERE key='client_id'",
@@ -977,6 +980,7 @@ pub async fn run_local(
     store.set_state("worker_stop", "0")?;
     store.set_state("worker_status", "running")?;
     store.set_state("worker_started", &now().to_string())?;
+    store.set_state("report_checked_at", "0")?;
     store.set_state(
         "reporting_enabled",
         if reporting_enabled { "1" } else { "0" },
@@ -994,7 +998,13 @@ pub async fn run_local(
     log(format!("Local scheduler started: {}", path.display()));
     let result=async {
         loop {
-            while let Some(result)=tasks.try_join_next() { result??; }
+            while let Some(joined)=tasks.try_join_next() {
+                match joined {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => log(format!("Scheduled run finalization failed: {error}")),
+                    Err(error) => log(format!("Scheduled run task failed to join: {error}")),
+                }
+            }
             if *stop.borrow() || (standalone && store.state("worker_stop")?.as_deref()==Some("1")) { break; }
             let current=now();
             store.set_state("heartbeat",&current.to_string())?;
@@ -1009,7 +1019,17 @@ pub async fn run_local(
                         Ok(value)=>value,
                         Err(error)=>("FAILED",None,String::new(),error.to_string()),
                     };
-                    Store::open(&path)?.finish(&run,status,code,&stdout,&stderr,now())?;
+                    let mut last_error=None;
+                    for attempt in 0..5 {
+                        match Store::open(&path).and_then(|mut store| store.finish(&run,status,code,&stdout,&stderr,now())) {
+                            Ok(()) => { last_error=None; break; }
+                            Err(error) => {
+                                last_error=Some(error);
+                                if attempt<4 { tokio::time::sleep(Duration::from_secs(1)).await; }
+                            }
+                        }
+                    }
+                    if let Some(error)=last_error { return Err(error.into()); }
                     Ok(())
                 });
             }
@@ -1032,7 +1052,7 @@ pub async fn run_local(
     log("Local scheduler stopped");
     result?;
     if let Some(error) = task_error {
-        return Err(error);
+        log(format!("Scheduled run task error: {error}"));
     }
     Ok(())
 }

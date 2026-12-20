@@ -7,9 +7,14 @@ use reliable_scheduler_agent::{
     config::{log, AgentConfig, AgentResult, Arguments},
     execution::{run_job, stop_requested, ResultReport, Run},
 };
-use reqwest::Client;
+use reqwest::{Client, Url};
 use serde::Deserialize;
-use std::{env, fs, io::Write, path::Path, time::Duration};
+use std::{
+    env, fs, io::Write,
+    net::{IpAddr, Ipv4Addr, ToSocketAddrs},
+    path::Path,
+    time::Duration,
+};
 use tokio::{
     sync::watch,
     time::{sleep, timeout},
@@ -38,6 +43,83 @@ struct DeliveryClaim {
     delivery: Option<Delivery>,
 }
 
+fn is_private_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            a == 0
+                || a == 10
+                || a == 127
+                || a >= 224
+                || (a == 169 && b == 254)
+                || (a == 172 && (16..=31).contains(&b))
+                || (a == 192 && b == 168)
+                || (a == 100 && (64..=127).contains(&b))
+                || (a == 198 && (b == 18 || b == 19))
+        }
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            let mapped = v6.segments().iter().enumerate().all(|(i, segment)| {
+                if i < 5 {
+                    *segment == 0
+                } else if i == 5 {
+                    *segment == 0xffff
+                } else {
+                    true
+                }
+            });
+            if mapped {
+                let s = v6.segments();
+                let v4 = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
+                return is_private_ip(IpAddr::V4(v4));
+            }
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn validate_delivery_target(raw: &str, channel: &str) -> Result<String, String> {
+    let allow_local = env::var("ALLOW_PRIVATE_WEBHOOKS").ok().as_deref() == Some("1");
+    let url = Url::parse(raw).map_err(|_| "target is not a valid URL".to_string())?;
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("target must not contain credentials".into());
+    }
+    if channel == "SLACK" {
+        if url.scheme() != "https" || url.host_str() != Some("hooks.slack.com") {
+            return Err("Slack target must be https://hooks.slack.com".into());
+        }
+    } else {
+        if url.scheme() != "https" && !(allow_local && url.scheme() == "http") {
+            return Err("webhook target must use HTTPS".into());
+        }
+        if url.scheme() == "http" && !allow_local {
+            return Err("plain HTTP targets are disabled".into());
+        }
+    }
+    if !allow_local {
+        let host = url.host_str().ok_or_else(|| "target is missing a host".to_string())?;
+        let port = url.port_or_known_default().unwrap_or(443);
+        let addresses = (host, port)
+            .to_socket_addrs()
+            .map_err(|_| format!("could not resolve target host {host}"))?;
+        let mut resolved = false;
+        for address in addresses {
+            resolved = true;
+            if is_private_ip(address.ip()) {
+                return Err("target resolves to a private or loopback address".into());
+            }
+        }
+        if !resolved {
+            return Err("target did not resolve to an address".into());
+        }
+    }
+    Ok(url.to_string())
+}
+
 async fn deliver_alert(
     client: &Client,
     base: &str,
@@ -61,32 +143,54 @@ async fn deliver_alert(
             } else {
                 payload
             };
-            // The agent key must only be sent to the control plane.
-            client
-                .post(&delivery.alert_rule.target)
-                .json(&body)
-                .send()
-                .await
-                .ok()
-                .map(|response| response.status().as_u16())
+            match validate_delivery_target(&delivery.alert_rule.target, &delivery.alert_rule.channel) {
+                Ok(target) => client
+                    .post(&target)
+                    .json(&body)
+                    .send()
+                    .await
+                    .ok()
+                    .map(|response| response.status().as_u16()),
+                Err(error) => {
+                    log(format!("Alert delivery {} blocked: {error}", delivery.id));
+                    None
+                }
+            }
         }
         Err(_) => None,
     };
     let report = serde_json::json!({ "id": delivery.id, "responseCode": response_code });
-    loop {
-        let result = client
+    let mut last_error = None;
+    let mut acknowledged = false;
+    for attempt in 0..5u32 {
+        match client
             .post(format!("{base}/api/agent/delivery-complete"))
             .header("x-api-key", key)
             .json(&report)
             .send()
-            .await;
-        match result {
-            Ok(response) if response.status().is_success() => break,
+            .await
+        {
+            Ok(response) if response.status().is_success() => {
+                acknowledged = true;
+                last_error = None;
+                break;
+            }
             Ok(response) if response.status().is_client_error() => {
                 return Err(format!("Delivery result rejected: {}", response.status()).into());
             }
-            _ => sleep(Duration::from_secs(5)).await,
+            Ok(response) => last_error = Some(format!("control plane returned {}", response.status())),
+            Err(error) => last_error = Some(error.to_string()),
         }
+        if attempt < 4 {
+            sleep(Duration::from_secs(1u64 << attempt.min(3))).await;
+        }
+    }
+    if !acknowledged {
+        return Err(format!(
+            "Delivery result was not acknowledged; it will be retried or expired by lease: {}",
+            last_error.unwrap_or_else(|| "unknown error".into())
+        )
+        .into());
     }
     log(format!(
         "Alert delivery {}: {:?}",
@@ -240,6 +344,28 @@ async fn sync_local_reports(
                 .await?;
             let target = format!("{}|{}", config.url, identity.workspace_id);
             let (client_id, reports) = Store::open(&path)?.report_batch(&target)?;
+            let jobs = Store::open(&path)?
+                .jobs()?
+                .into_iter()
+                .map(|job| {
+                    serde_json::json!({
+                        "id": job.definition.id,
+                        "name": job.definition.name,
+                        "enabled": job.definition.enabled,
+                        "schedule": job.definition.schedule.describe()
+                    })
+                })
+                .collect::<Vec<_>>();
+            let snapshot = client
+                .post(format!("{}/api/agent/local-jobs", config.url))
+                .header("x-api-key", &config.key)
+                .json(&serde_json::json!({"clientId":client_id,"host":host,"jobs":jobs}))
+                .send()
+                .await?;
+            // Older control planes can still accept durable run reports.
+            if snapshot.status() != reqwest::StatusCode::NOT_FOUND {
+                snapshot.error_for_status()?;
+            }
             for report in reports {
                 let ack = client
                     .post(format!("{}/api/agent/local-report", config.url))
