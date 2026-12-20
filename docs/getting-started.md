@@ -6,9 +6,10 @@
 | --- | --- |
 | Schedule a script on one Windows machine, including after sign-out or reboot | Rust service and C# WinForms client |
 | Manage jobs from a browser and execute them on a connected machine | Cadence web dashboard and Rust agent |
+| Run local jobs offline and monitor completed results from a browser | Connected Rust service and WinForms client |
 | Send outcomes from an existing external scheduler | Cadence ingest API |
 
-The Rust worker stores local jobs in its SQLite journal. The web dashboard stores workspace jobs in a separate database. Local-only installation requires no workspace key.
+The Rust worker stores local jobs in its SQLite journal. The web dashboard stores workspace jobs in a separate database. The connected service reports local terminal results without transferring schedule ownership. Local-only installation requires no workspace key.
 
 ## Prerequisites
 
@@ -29,6 +30,8 @@ From the repository root:
 .\desktop\Launch.cmd
 ```
 
+For a trial without registering a Windows service, run only `.\agent\Launch.cmd`. The client starts a standalone worker under the current user and keeps its journal separately from the installed service. Use the installed service for automatic reboot startup and unattended execution.
+
 The installer requests elevation, publishes or copies the service and tray binaries, registers the service with delayed automatic start, configures recovery, and starts it. The WinForms client is installed on desktop-capable Windows systems.
 
 1. Open the dashboard from the tray menu.
@@ -36,7 +39,7 @@ The installer requests elevation, publishes or copies the service and tray binar
 3. Give it a name, use the full path to a trusted executable, and specify arguments and a working directory.
 4. Choose a schedule, timeout, retry count and catch-up policy.
 5. Select Save and test with Run now.
-6. Open History to check the actual result, exit code, duration and log.
+6. Run now opens History. Double-click a run to check actual attempt output, timestamps and exit codes.
 
 For a harmless Windows test, use the executable `C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe` (adjust for your Windows installation), arguments `-NoProfile -Command "Write-Output 'scheduler smoke'"`, and an existing working directory.
 
@@ -70,6 +73,8 @@ In the dashboard:
 6. Leave the agent running across a minute boundary to observe a scheduled execution. Disable or delete this test job afterwards.
 
 The agent executes the command as its own operating-system account. On Windows it uses cmd.exe; on Unix-like systems it uses sh. Keep the test key private and revoke it when it is no longer needed.
+
+To check local reporting, open the installed WinForms client on the same host, create and run a disabled local test job as described in Path A, then inspect the reporting status and the corresponding mirrored job history in Cadence. The local schedule remains editable only in the native client.
 
 ## Path C — Ingest an external run
 

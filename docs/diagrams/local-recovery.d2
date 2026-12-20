@@ -1,0 +1,27 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 22
+    title: Local interruption recovery
+    description: Startup marks unfinished work as interrupted and conditionally inserts an independent recovery run. A second interruption requires review.
+    data: {elk-nodeNodeBetweenLayers: 30; elk-nodeNode: 24; elk-edgeNodeBetweenLayers: 16}
+  }
+}
+direction: down
+startup: "Worker startup\nLock journal" {class: worker}
+unfinished: "RUNNING or unhandled\nINTERRUPTED run" {class: failure}
+reconcile: "Recovery transaction\nMark interrupted, preserve history" {class: transaction}
+eligible: "RetryOnRestart + enabled\nUnpaused + recovery count 0?" {class: decision}
+review: "Original INTERRUPTED\nRequire review" {class: failure}
+skip: "Original INTERRUPTED\nSkip per policy" {class: neutral}
+replacement: "New RECOVERY run · QUEUED\nSame slot, new run ID; count 1" {class: worker}
+claim: "Normal claim and execution" {class: component}
+startup -> unfinished
+unfinished -> reconcile
+reconcile -> eligible
+eligible -> replacement: Yes
+eligible -> review: No / review
+eligible -> skip: Skip policy
+replacement -> claim

@@ -40,9 +40,9 @@ On the client machine, open an administrator PowerShell terminal and run:
 powershell -ExecutionPolicy Bypass -File agent/scripts/install.ps1 -Url 'http://localhost:3000'
 ```
 
-Paste the workspace execution key when prompted. The native Windows service starts automatically on reboot. See the [client configuration guide](docs/client-configuration.md) for remote installation, status and maintenance.
+Paste the workspace execution key when prompted. The Rust service is configured for delayed automatic startup after reboot. See the [client configuration guide](docs/client-configuration.md) for installation, status, reboot verification and maintenance.
 
-The WinForms client communicates with the Rust worker through a local named pipe. Local schedules are stored in the Rust journal and continue during web outages. Web-managed schedules require a connected agent. The previous C# service remains available for migration and historical recovery, and its database is preserved.
+The WinForms client communicates with the Rust worker through a local named pipe. Local schedules are stored in the Rust journal and continue during web outages. Connected workers report completed local results to Cadence independently of web claims. Web-managed schedules require a connected agent. The previous C# service remains available for migration and historical recovery, and its database is preserved.
 
 ## Distribute the client
 
@@ -57,3 +57,7 @@ Each component has its own README with its build, test and operating instruction
 ## Documentation
 
 Start with the [documentation index](docs/README.md) for architecture, D2 diagrams, deployment guides, API references, data model, reliability behavior and developer workflows.
+
+![System architecture](docs/diagrams/system-context.svg)
+
+The [recovery walkthrough](docs/diagrams/local-recovery-animation.svg) and [report replay walkthrough](docs/diagrams/local-reporting-animation.svg) illustrate two critical restart and network-failure scenarios. Static diagrams are available from the documentation index.

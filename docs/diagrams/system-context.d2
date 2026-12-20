@@ -3,36 +3,35 @@ vars: {
   d2-config: {
     layout-engine: elk
     theme: 1
-    pad: 28
-    title: Reliable Scheduler | System architecture
-    description: One Rust execution service owns local schedules and process recovery. A native WinForms client controls it through a local named pipe, and Cadence provides optional remote work and reporting.
+    pad: 22
+    title: ReliableScheduler system context
+    description: Windows local scheduling and optional connected Cadence monitoring and web execution.
     data: {
-      elk-nodeNodeBetweenLayers: 48
-      elk-nodeNode: 28
-      elk-edgeNodeBetweenLayers: 24
-      elk-padding: "[top=32,left=28,bottom=28,right=28]"
+      elk-nodeNodeBetweenLayers: 32
+      elk-nodeNode: 22
+      elk-edgeNodeBetweenLayers: 18
+      elk-padding: "[top=32,left=22,bottom=22,right=22]"
     }
   }
 }
-direction: right
-windows: Windows execution host {
+grid-columns: 2
+grid-gap: 60
+desktop: "Windows host" {
   class: boundary
-  direction: down
-  desktop: "C# WinForms client\nJob editor, activity, diagnostics" {class: component}
-  agent: "Rust service\nScheduling, retry and recovery" {class: worker}
-  journal: "SQLite journal\nJobs, queue, attempts" {class: storage}
-  process: "Managed process tree" {class: component}
-  desktop -> agent: Local JSON / named pipe
-  agent -> journal: Durable transactions
-  agent -> process: Execute
+  client: "WinForms client\nC# · configuration and activity" {class: component}
+  worker: "Rust worker\nSchedules, execution, recovery" {class: worker}
+  journal: "Local SQLite\nJobs, runs, attempts" {class: storage}
+  processes: "Process trees\nTimeout + output" {class: component}
+  client -> worker: Named pipe {class: flow}
+  worker -> journal: Read / write {class: flow}
+  worker -> processes: Execute {class: flow}
 }
-cadence: Cadence web control plane {
+central: "Cadence control plane" {
   class: boundary
-  direction: down
-  browser: "Browser dashboard" {class: component}
-  api: "Nuxt / Nitro HTTP API" {class: worker}
-  database: "Workspace database" {class: storage}
-  browser -> api: Session
-  api -> database: Persist
+  browser: "Web dashboard" {class: component}
+  api: "Nuxt HTTP API" {class: worker}
+  database: "Workspace SQLite\nWeb queue + monitored results" {class: storage}
+  browser -> api: Session {class: flow}
+  api -> database: Persist {class: flow}
 }
-windows.agent -> cadence.api: "Optional HTTPS\nClaims and result reports"
+desktop.worker -> central.api: "HTTPS (optional)" {class: flow}

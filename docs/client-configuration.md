@@ -48,7 +48,7 @@ Copy the generated agent/dist/ReliableSchedulerClient directory to the client ho
 powershell -ExecutionPolicy Bypass -File scripts/install.ps1 -Url 'https://your-dashboard.example'
 ```
 
-The package contains the Rust agent and a self-contained C# WinForms executable. The client does not need Cargo, the .NET SDK, or project source files. The package contains the installer, status/uninstall scripts, and the agent README. Alternatively pass -BinaryPath pointing to a compiled Windows agent executable.
+The package contains the Rust agent and a self-contained C# WinForms executable. The client does not need Cargo, the .NET SDK, or project source files. The package contains installer, launcher, status/uninstall scripts, an installation guide, component READMEs and the complete documentation with D2 diagrams and animated SVGs. Alternatively pass `-BinaryPath` pointing to a compiled Windows agent executable with the WinForms executable beside it, or specify `-ServiceOnly` for a headless installation.
 
 ## 3. Configuration and service behavior
 
@@ -56,7 +56,7 @@ The package contains the Rust agent and a self-contained C# WinForms executable.
 | --- | --- |
 | Service name | ReliableSchedulerAgent |
 | Display name | Reliable Scheduler Agent |
-| Startup | Delayed automatic, before user sign-in |
+| Startup | Delayed automatic, independent of user sign-in |
 | Service account | NT AUTHORITY\LocalService, with the service's own SID for its files |
 | Recovery | Restart after 10, 30 and 60 seconds; repeat the final recovery action on subsequent failures |
 | Failure-action reset | 86400 seconds |
@@ -64,25 +64,27 @@ The package contains the Rust agent and a self-contained C# WinForms executable.
 | Configuration | %ProgramData%\ReliableSchedulerAgent\agent.json |
 | Desktop executable | %ProgramData%\ReliableSchedulerAgent\ReliableScheduler.Tray.exe |
 | Local job journal | %ProgramData%\ReliableSchedulerAgent\state\local-scheduler.db |
-| Pending report | %ProgramData%\ReliableSchedulerAgent\state\pending-run.json |
+| Pending web-claimed result | %ProgramData%\ReliableSchedulerAgent\state\pending-run.json |
+| Local reporting queue | local_reports table in local-scheduler.db |
 | Diagnostics | %ProgramData%\ReliableSchedulerAgent\logs\agent.log and one rotated copy |
 
 The installer applies private ACLs for the administrator, SYSTEM and the service SID. The root configuration and executable are read-only to the service identity; its state and logs directories are writable. Credentials are not placed on the service command line. The key is readable by the agent process and by code that runs with the same service token. Do not use untrusted workspace users or commands.
 
-The config file is JSON with url and key fields. The installer manages it. It can also be used by the foreground agent:
+The installer manages the configuration file. Local-only settings contain `{"localOnly":true}`. Connected settings contain url, key and `localOnly: false`. A file-configured foreground worker may also use these settings:
 
 ```json
 {
   "url": "https://your-dashboard.example",
-  "key": "cd_live_your_execution_key"
+  "key": "cd_live_your_execution_key",
+  "localOnly": false
 }
 ```
 
 The example is a placeholder; never include a real key in a committed configuration file.
 
-When configured with a file, the agent persists a completed run report to disk before submitting it. On restart it submits any pending report before claiming new work. An acknowledged report is removed; a report rejected with 404 is preserved as rejected-run-<timestamp>.json for review. Other permanent report errors stop the worker and leave the report for diagnosis.
+The connected worker persists a completed web-claimed run report to disk before submitting it. On restart it submits any pending report before claiming new web work. An acknowledged report is removed; a report rejected with 404 is preserved as `rejected-run-<timestamp>.json` for review. Other permanent report errors pause the remote claim loop and leave the report for diagnosis. The configured service retries the remote loop after 15 seconds while local scheduling remains available.
 
-On a requested stop or shutdown the worker stops claiming, attempts to interrupt the active process tree, and reports an Interrupted outcome. If the control plane is offline, it preserves a completed report for later replay. Windows job objects provide process-tree containment on timeout and process exit. A crash before the result has been persisted can still leave the run's outcome uncertain; the control plane reconciles expired leases.
+On a requested stop or shutdown the worker stops claiming, attempts to interrupt active process trees, and records Interrupted outcomes. Local queued work and retry timestamps remain durable in SQLite. A configured remote completion is preserved for later replay if the control plane is offline. Windows job objects provide process-tree containment on timeout and process exit. A crash before a remote result has been persisted can leave its outcome uncertain; later claims reconcile expired leases.
 
 ## 4. Verify the installation
 
@@ -95,7 +97,7 @@ sc.exe qfailure ReliableSchedulerAgent
 .\agent\scripts\status.ps1
 ```
 
-Check that the service is Running and Automatic and that failure actions list restart. The installer additionally verifies the delayed-auto registry flag, executable path and service account. In Cadence, the key's Last used timestamp should update when the worker polls. Create a disabled test job with command echo hello, then click Run now and confirm Success plus stdout.
+Check that the service is Running and Automatic and that failure actions list restart. The installer additionally verifies the delayed-auto registry flag, executable path and service account. Open the native WinForms client and confirm the worker heartbeat. Create a disabled local test job using an absolute path to `cmd.exe` and arguments `/D /C echo hello`, then click Run now and confirm Success plus the captured stdout in History. In connected mode also confirm the key's Last used timestamp updates and the mirrored local result appears in Cadence. Test a separate disabled web-managed job with `echo hello` to verify the remote claim path.
 
 The service running locally does not guarantee that the server is reachable. Inspect the API key's recent activity and service diagnostic log for connection failures or rejected requests. During an outage the agent retries connection attempts.
 
@@ -105,14 +107,14 @@ Perform the following on a disposable test client with a dedicated workspace key
 
 | Test | Expected behavior |
 | --- | --- |
-| Close the installing terminal or sign out | Service remains running and continues polling |
+| Close the desktop UI, close the installing terminal or sign out | Installed service remains running and continues local execution and configured polling |
 | Restart the client machine | SCM starts the agent automatically after boot. No user logon or password prompt is needed |
 | Stop then Start through services.msc or PowerShell | Agent accepts shutdown, stops claiming, and restarts with the same configured key |
 | Terminate the agent process unexpectedly | SCM invokes a configured restart action; the new process reconnects |
-| Disconnect client from control plane briefly | Polling retries; a completed result stays on disk until the server acknowledges it |
-| Restore networking | Pending result is submitted before new work; subsequent claims apply the server's catch-up policy |
+| Disconnect client from control plane briefly | Local schedules continue and terminal local results remain in SQLite. Remote claims retry. A completed web-claimed result stays on disk until acknowledgment |
+| Restore networking | Pending web completion is submitted before further web claims; the local reporting loop uploads pending local results independently |
 
-Check the Windows service state, process ID, key's Last used timestamp, diagnostics, and job history after each case. Avoid forcing a crash or reboot on machines running important live jobs. The repository includes a process-restart/outbox smoke test, Windows process-tree containment test, and a graceful-stop Rust test, but an actual Windows boot and SCM recovery test must be performed on an installed client.
+Check the Windows service state, process ID, local heartbeat, diagnostics and job history after each case. In connected mode inspect the reporting counter and key's Last used timestamp. The repository includes a process-restart/outbox smoke test, Windows process-tree containment test, Rust local restart tests, and a C#–Rust client smoke test. Actual Windows boot and SCM recovery checks remain operator validation steps on an installed disposable client.
 
 ## 6. Change settings, maintain or uninstall
 
@@ -134,4 +136,4 @@ The uninstaller leaves configuration, executable, result state and logs in Progr
 
 ## Scheduling during outages
 
-The service lifetime is now independent of an interactive terminal and Windows logon. Cadence still owns the scheduling cursor and queue. The agent must reach Cadence to claim new work, so a running client cannot independently execute web-managed schedules during a control-plane outage. On reconnect, the server applies the configured catch-up policy. Fully offline execution would require a local durable schedule cache and reconciliation protocol.
+Local jobs are fully defined and scheduled in the Rust journal, so they execute without a Cadence connection. Connected installations upload terminal local results when the reporting endpoint becomes reachable. Web-managed jobs use Cadence's schedule cursor and claim queue, and require a connected worker for new claims. On reconnect, the server applies the web job's catch-up policy. See [local reporting](web-agent.md#local-job-monitoring-in-cadence) for target binding and acknowledgement behavior.

@@ -3,34 +3,31 @@ vars: {
   d2-config: {
     layout-engine: elk
     theme: 1
-    pad: 28
-    title: Windows execution client
-    description: The Rust service starts independently of user sign-in and owns the local journal. The C# console connects when needed, while local work continues without the web server.
-    data: {
-      elk-nodeNodeBetweenLayers: 44
-      elk-nodeNode: 28
-      elk-edgeNodeBetweenLayers: 24
-      elk-padding: "[top=32,left=28,bottom=28,right=28]"
-    }
+    pad: 22
+    title: Windows client deployment modes
+    description: Installed SCM service and standalone trial use separate journals. The WinForms client selects one mode.
+    data: {elk-nodeNodeBetweenLayers: 24; elk-nodeNode: 20; elk-edgeNodeBetweenLayers: 16; elk-padding: "[top=32,left=20,bottom=20,right=20]"}
   }
 }
-direction: down
-boot: "Windows boot" {class: component}
-scm: "Service Control Manager\nDelayed auto-start + restart recovery" {class: worker}
-boot -> scm
-host: Local Windows execution host {
+grid-columns: 2
+grid-gap: 28
+installed: "Installed mode · LocalService" {
   class: boundary
-  direction: down
-  client: "WinForms client\nAdministrator-controlled UI" {class: component}
-  agent: "ReliableSchedulerAgent\nRust Windows service" {class: worker}
-  config: "Private agent.json\nLocal-only or connected" {class: storage}
-  journal: "Local SQLite journal\nSchedules, runs, attempts, reports" {class: storage}
-  child: "Command process tree" {class: component}
-  client -> agent: "Authenticated local pipe"
-  config -> agent: Load
-  agent -> journal: Persist / recover
-  agent -> child: Execute
+  installer: "Installer\nLocal-only / connected" {class: component}
+  scm: "Windows SCM\nDelayed auto-start + recovery" {class: worker}
+  client: "WinForms client" {class: component}
+  service: "Rust service\nReliableSchedulerAgent" {class: worker}
+  state: "ProgramData\nConfig + durable journal" {class: storage}
+  installer -> scm: Register
+  scm -> service: Start / restart
+  client -> service: Admin pipe
+  service -> state: Persist
 }
-scm -> host.agent: Start / restart
-cadence: "Cadence API\nOptional web jobs and monitoring" {class: worker}
-host.agent -> cadence: Claim / report
+standalone: "Standalone mode · current user" {
+  class: boundary
+  client: "WinForms client" {class: component}
+  worker: "Rust local worker" {class: worker}
+  state: "LocalAppData\nDurable user journal" {class: storage}
+  client -> worker: Start + user pipe
+  worker -> state: Persist
+}

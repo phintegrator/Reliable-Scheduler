@@ -1,0 +1,76 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 24
+    title: Local scheduler journal
+    description: "Run and attempt history is durable. Job deletion preserves history. Report acknowledgement follows the terminal run identity."
+    data: {elk-nodeNodeBetweenLayers: 30; elk-nodeNode: 24; elk-edgeNodeBetweenLayers: 18}
+  }
+}
+direction: right
+jobs: local_jobs {
+  shape: sql-table
+  id: TEXT {constraint: primary-key}
+  name: TEXT {constraint: unique}
+  enabled: INTEGER
+  definition: "TEXT (JSON)"
+  next_due: INTEGER?
+  style.fill: "#163A60"
+  style.stroke: "#E1ECFA"
+}
+runs: local_runs {
+  shape: sql-table
+  id: TEXT {constraint: primary-key}
+  job_id: TEXT
+  scheduled_at: INTEGER
+  trigger: TEXT
+  status: TEXT
+  attempts: INTEGER
+  retry_at: INTEGER?
+  definition: "TEXT (JSON)"
+  style.fill: "#134E4A"
+  style.stroke: "#E3F3F0"
+}
+attempts: local_attempts {
+  shape: sql-table
+  run_id: TEXT {constraint: [primary-key; foreign-key]}
+  attempt: INTEGER {constraint: primary-key}
+  status: TEXT
+  started_at: INTEGER
+  finished_at: INTEGER?
+  stdout: TEXT
+  stderr: TEXT
+  style.fill: "#134E4A"
+  style.stroke: "#E3F3F0"
+}
+reports: local_reports {
+  shape: sql-table
+  run_id: TEXT {constraint: [primary-key; foreign-key]}
+  target: TEXT
+  acknowledged: INTEGER
+  style.fill: "#334155"
+  style.stroke: "#E9EEF3"
+}
+events: local_events {
+  shape: sql-table
+  id: INTEGER {constraint: primary-key}
+  job_id: TEXT?
+  utc: INTEGER
+  severity: TEXT
+  message: TEXT
+  style.fill: "#334155"
+  style.stroke: "#E9EEF3"
+}
+state: local_state {
+  shape: sql-table
+  key: TEXT {constraint: primary-key}
+  value: TEXT
+  style.fill: "#334155"
+  style.stroke: "#E9EEF3"
+}
+jobs.id -> runs.job_id: {style.stroke-dash: 4}
+runs.id -> attempts.run_id
+runs.id -> reports.run_id
+jobs.id -> events.job_id: {style.stroke-dash: 4}

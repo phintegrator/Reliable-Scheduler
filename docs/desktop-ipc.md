@@ -16,12 +16,14 @@ The response has this envelope (data shown illustratively):
   "ok": true,
   "error": null,
   "data": {
-    "version": "1.0.0",
+    "version": "Rust 0.1.0",
     "startedUtc": "2026-01-01T00:00:00+00:00",
     "lastTickUtc": "2026-01-01T00:00:15+00:00",
     "paused": false,
     "jobCount": 0,
-    "mode": "Service"
+    "mode": "Service",
+    "reportStatus": "local only",
+    "pendingReports": 0
   }
 }
 ```
@@ -32,15 +34,15 @@ When ok is false, inspect error. Data can be null. Numeric enum values are seria
 
 | Command | Payload | Success data |
 | --- | --- | --- |
-| ping | None | Version, startup/latest tick, pause state, job count, mode |
-| list-jobs | None | Array of job summaries including schedule text, local next/last run, last status and runningNow |
+| ping | None | Version, startup/latest tick, pause state, job count, mode, reporting status and pending reports; rejects stale heartbeat |
+| list-jobs | None | Job summaries including schedule text, local next/last run, current/last status, runningNow and validationError |
 | save-job | JobDefinition | Saved job including service-generated schedule state |
 | delete-job | jobId | null |
 | set-enabled | jobId, enabled | null |
 | run-now | jobId | runId; durably queues manual work if no active run |
-| get-runs | jobId, limit | RunRecord array; limit clamped to 1–500 |
+| get-runs | jobId, limit | RunRecord array; limit clamped to 1–200; retryAtUtc and trigger when applicable |
 | get-attempts | runId | Attempt records including captured stdout and stderr |
-| import-legacy | path | added and skipped counts; definitions imported disabled |
+| import-legacy | path | added, skipped and issues; definitions imported disabled |
 | stop-worker | None | Standalone worker shutdown request |
 | pause | None | null; persists pause flag |
 | resume | None | null; clears pause flag |
@@ -123,7 +125,14 @@ $request = @{ id = '3'; command = 'get-runs'; payload = @{ jobId = '<job-guid>';
 .\desktop\scripts\send-ipc.ps1 -Json ($request | ConvertTo-Json -Compress)
 ```
 
-The helper defaults to a 3000 ms connection timeout. It prints the raw response line.
+The helper defaults to a 3000 ms connection timeout. It prints the raw response line. To query the default standalone worker from the same Windows account, pass its pipe name explicitly:
+
+```powershell
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+.\desktop\scripts\send-ipc.ps1 -PipeName "ReliableSchedulerAgent-$sid" -Json '{"id":"local","command":"ping"}'
+```
+
+The WinForms client uses a 20-second response timeout and checks the response ID. The Rust server gives each connection up to 15 seconds to complete its request. A manual `run-now` operation returns the reserved run ID; poll `get-runs` and use `get-attempts` for the recorded details. The `runningNow` flag indicates queued, running or retry-waiting work, so the UI prevents duplicate manual dispatch and deletion of jobs with active work.
 
 ## Security boundary
 

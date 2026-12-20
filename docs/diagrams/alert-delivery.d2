@@ -3,34 +3,32 @@ vars: {
   d2-config: {
     layout-engine: elk
     theme: 1
-    pad: 28
-    data: {
-      elk-nodeNodeBetweenLayers: 36
-      elk-nodeNode: 24
-      elk-edgeNodeBetweenLayers: 20
-      elk-edgeEdgeBetweenLayers: 24
-      elk-padding: "[top=32,left=28,bottom=28,right=28]"
-    }
+    pad: 22
     title: Cadence failure alert delivery
-    description: A matching run failure creates a notification and pending delivery. The agent sends the webhook and reports its actual HTTP result.
+    description: A matching accepted failure creates notifications and delivery records. The connected agent sends the webhook, then records its actual HTTP outcome.
+    data: {elk-nodeNodeBetweenLayers: 28; elk-nodeNode: 22; elk-edgeNodeBetweenLayers: 16}
   }
 }
 direction: down
-failure: FAILED / TIMEOUT run {class: failure}
-notification: In-app notification {class: component}
-pending: PENDING {class: neutral}
-unavailable: UNAVAILABLE (email) {class: neutral}
-claim: "Claim delivery\n120-second lease" {class: transaction}
-sending: SENDING {class: worker}
-receiver: "POST to webhook\nor Slack endpoint" {class: component}
-sent: SENT {class: success}
-failed: FAILED {class: failure}
+failure: "Accepted FAILED / TIMEOUT\nWeb, local report or ingest" {class: failure}
+notification: "In-app notifications\nWorkspace members" {class: component}
+rule: "Matching enabled rule\nThreshold satisfied?" {class: decision}
+none: "No delivery" {class: neutral}
+pending: "PENDING\nWebhook / Slack" {class: neutral}
+unavailable: "UNAVAILABLE\nLegacy email" {class: neutral}
+claim: "Claim delivery\nSENDING + 120s lease" {class: transaction}
+receiver: "POST to target\nNo Cadence API key" {class: worker}
+report: "Report HTTP response\nOr null" {class: transaction}
+sent: "SENT" {class: success}
+failed: "FAILED" {class: failure}
 failure -> notification
-failure -> pending: matching rule
-failure -> unavailable: legacy email rule
-pending -> claim
-claim -> sending
-sending -> receiver
-receiver -> sent: HTTP 2xx
-receiver -> failed: HTTP error / no response
-sending -> failed: lease expiry
+failure -> rule
+rule -> pending: Webhook / Slack
+rule -> unavailable: Email
+rule -> none: No match
+pending -> claim: {class: flow}
+claim -> receiver: {class: flow}
+receiver -> report: {class: flow}
+report -> sent: 2xx
+report -> failed: Other / null
+claim -> failed: Lease expiry on later poll

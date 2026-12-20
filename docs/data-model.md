@@ -4,6 +4,10 @@
 
 The local worker owns `local-scheduler.db` under its private state directory. SQLite uses WAL, synchronous FULL and a 5000 ms busy timeout. The worker holds an exclusive file lock to prevent concurrent scheduler instances for the same journal.
 
+![Local journal relationships](diagrams/local-data-model.svg)
+
+The diagram shows selected columns. Solid relationships represent SQLite foreign keys. Dashed relationships are logical job identifiers, allowing historical run and event rows to remain after deleting a job definition. `local_attempts` has the composite primary key `(run_id, attempt)`.
+
 | Table | Purpose |
 | --- | --- |
 | local_jobs | Definitions and durable next due cursor |
@@ -13,11 +17,13 @@ The local worker owns `local-scheduler.db` under its private state directory. SQ
 | local_state | Pause state, worker heartbeat and reporting identity |
 | local_reports | Durable result reporting acknowledgement and target |
 
-Scheduled slots have a unique job/slot index and Running work has a unique per-job index. Deleting a definition preserves execution history. Times in the Rust journal are UTC epoch seconds; wire dates are ISO-8601 UTC. See [local.rs](../agent/src/local.rs).
+Scheduled and catch-up slots have a partial unique index on `(job_id, scheduled_at)` and Running work has a separate partial unique per-job index. Manual and Recovery triggers may use the same slot timestamp but have distinct run IDs. The definition snapshot stored with every run retains the original command, schedule and reliability policies. Times in the Rust journal are UTC epoch seconds; IPC date fields use ISO-8601 UTC or local offsets as named. The local-report HTTP payload uses epoch seconds. See [local.rs](../agent/src/local.rs).
+
+`local_reports` binds completed runs to a URL/workspace target and stores the acknowledgment flag. `local_state` holds the persistent client UUID, heartbeat, pause flag, worker state and latest reporting check. Failure and interruption transitions create ordered `local_events` entries using SQLite triggers. Local attempts and report rows reference their run; deleting a job definition preserves its run and attempt history.
 
 ## Legacy C# database
 
-The Windows service owns `%ProgramData%\ReliableScheduler\scheduler.db`. SqliteStore opens it in read/write/create mode with WAL journaling, a 5000 ms busy timeout, shared cache, no connection pooling, and a single in-process lock.
+The former C# Windows service owned `%ProgramData%\ReliableScheduler\scheduler.db`. Its SqliteStore uses a distinct schema and journal. The Rust importer opens it read-only and copies job definitions disabled, preserving the original database and historical logs.
 
 | Table | Primary key | Main fields |
 | --- | --- | --- |
@@ -59,7 +65,7 @@ The diagram shows selected fields and principal foreign-key links. The complete 
 | Subscription | Plan, seat count and billing period | Unique workspaceId (one per workspace) |
 | Invoice | Plan, amount, status and timestamps | Workspace FK, unique number |
 
-All web model IDs are cuid strings by default. DateTime fields represent timestamps. Tags are stored as JSON text. Alert payloads and audit metadata are also JSON text.
+Web model IDs use cuid strings by default. Mirrored local jobs and local run reports use deterministic IDs prefixed with `local_` and composed from workspace, client and original job/run UUIDs. DateTime fields represent timestamps. Tags, alert payloads and audit metadata are stored as JSON text. The dashed agent key association in the ERD is a logical ownership value rather than a declared foreign key.
 
 ### Core run fields
 
@@ -69,14 +75,14 @@ All web model IDs are cuid strings by default. DateTime fields represent timesta
 | startedAt | Claim time or supplied external start |
 | finishedAt | Terminal completion time |
 | status | QUEUED, RUNNING, SUCCESS, FAILED, TIMEOUT, SKIPPED or INTERRUPTED |
-| trigger | MANUAL, SCHEDULED, CATCH_UP or RETRY |
+| trigger | MANUAL, SCHEDULED, CATCH_UP or RETRY; mirrored local runs can also use RECOVERY |
 | attempts | Number of command attempts reported; zero on queuing |
 | exitCode, durationMs | Observed process code and elapsed milliseconds |
 | stdout, stderr | Retained report output |
 | host | Agent host label or external ingest host |
 | agentKeyId, leaseUntil | Claim ownership and expiry |
 
-The agent retries within one Run row. The desktop database records separate attempts. There is no unique web constraint on jobId and scheduledAt. The claim transaction uses cursor advancement to avoid repeated schedule materialization.
+Web-run retries are aggregated into one Run row. The local Rust journal records individual attempt rows. The web claim transaction uses cursor advancement to avoid repeated schedule materialization; local result upload deduplicates using its deterministic run ID.
 
 ### Deletion and retention
 

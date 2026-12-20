@@ -1,0 +1,87 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 24
+    title: Local report replay walkthrough
+    description: A connected worker keeps a terminal result until Cadence acknowledges the original run UUID. The example shows an acknowledgement lost after server commit and the same result replayed safely.
+    animate-interval: 4000ms
+    animate-duration: 300ms
+    animate-progress-color: "#2563EB"
+    data: {elk-nodeNodeBetweenLayers: 24; elk-nodeNode: 18}
+  }
+}
+direction: right
+caption: "1 / 5   Store the completed local result" {
+  near: top-center
+  width: 780
+  height: 44
+  style: {fill: transparent; stroke-width: 0; font-size: 21; bold: true; font-color: "#0F172A"}
+}
+local: "Local run · SUCCESS\nAcknowledgement pending" {
+  class: worker
+  width: 210
+  height: 90
+}
+sender: "Reporter\nWaiting to send" {
+  class: neutral
+  width: 210
+  height: 90
+}
+server: "Cadence workspace\nRun not recorded" {
+  class: neutral
+  width: 210
+  height: 90
+}
+confirm: "Local acknowledgement\nPending" {
+  class: neutral
+  width: 210
+  height: 90
+}
+local -> sender
+sender -> server
+server -> confirm
+
+steps: {
+  offline: {
+    caption: "2 / 5   Network unavailable"
+    sender: "Connection unavailable\nResult held in SQLite"
+    sender.style.fill: "#FFF5DC"
+    sender.style.stroke: "#B45309"
+    sender.style.font-color: "#78350F"
+  }
+  commit: {
+    caption: "3 / 5   Server commits, response is lost"
+    sender: "POST original run UUID\nResponse interrupted"
+    server: "Run stored once\nUsage and alerts committed"
+    server.style.fill: "#E7F5EA"
+    server.style.stroke: "#15803D"
+    server.style.font-color: "#14532D"
+    (sender -> server)[0].style.stroke: "#2563EB"
+    (sender -> server)[0].style.animated: true
+  }
+  replay: {
+    caption: "4 / 5   Replay the same run identity"
+    sender: "Retry same identity\nNo duplicate run"
+    sender.style.fill: "#E8F1FF"
+    sender.style.stroke: "#2563EB"
+    sender.style.font-color: "#123A80"
+    server: "Existing run detected\nReturn accepted + run UUID"
+    (server -> confirm)[0].style.stroke: "#15803D"
+    (server -> confirm)[0].style.animated: true
+  }
+  done: {
+    caption: "5 / 5   Record the matching acknowledgement"
+    local: "Local run · SUCCESS\nAcknowledged"
+    local.style.fill: "#E7F5EA"
+    local.style.stroke: "#15803D"
+    local.style.font-color: "#14532D"
+    confirm: "Acknowledged\nResult no longer pending"
+    confirm.style.fill: "#E7F5EA"
+    confirm.style.stroke: "#15803D"
+    confirm.style.font-color: "#14532D"
+    (sender -> server)[0].style.animated: false
+    (server -> confirm)[0].style.animated: false
+  }
+}

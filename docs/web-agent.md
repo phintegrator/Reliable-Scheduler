@@ -1,6 +1,6 @@
 # Web dashboard and Rust agent
 
-Cadence is a multi-workspace web control plane. The Rust agent is the execution worker. Install it as the [Windows client service](client-configuration.md) for reboot and crash recovery. A workspace can create multiple execution keys and run multiple agents. Any agent holding an execution key for that workspace can claim eligible jobs. There is no per-agent job affinity.
+Cadence is a multi-workspace web control plane for web-managed schedules and monitoring of results from connected local Rust schedulers. Install the Rust worker as the [Windows client service](client-configuration.md) for automatic startup and crash recovery. A workspace can create multiple execution keys and run multiple agents. Any agent holding an execution key for that workspace can claim eligible web jobs. There is no per-agent job affinity.
 
 ## Job configuration
 
@@ -70,7 +70,23 @@ The worker loads URL and key from its private service configuration or CADENCE_U
 - Timeout and shutdown close a Windows job object to terminate associated processes, or attempt a process-group kill on Unix, then kill the immediate child if needed.
 - Exit zero reports SUCCESS; nonzero exit or a startup error reports FAILED; timeout reports TIMEOUT; requested shutdown reports INTERRUPTED.
 - The result row includes the final attempt's output and exit code, total number of attempts and elapsed duration including retry delays. There are no separate web attempt rows.
-- A rejected claim or permanent 4xx run-report error causes the agent to exit. Temporary network failures are logged and retried.
+- A rejected claim or permanent 4xx result-report error ends the remote claim loop. A configured connected worker restarts that loop after 15 seconds while the local scheduler continues. An environment-only foreground agent exits on such an error. A 404 completion preserves a rejected report for review; transient network failures are logged and retried.
+
+## Local job monitoring in Cadence
+
+![Local result delivery](diagrams/local-reporting.svg)
+
+The [animated report replay walkthrough](diagrams/local-reporting-animation.svg) illustrates a response lost after Cadence commits the terminal result. The same identity is retried until the worker receives and persists a matching acknowledgement.
+
+The connected Windows service also runs a local SQLite scheduler. Local job definitions are managed through the WinForms client and execute during Cadence outages. The reporting loop checks the configured workspace, binds unassigned terminal records to the target URL and workspace, selects up to 20 pending results for that target, and submits each to `POST /api/agent/local-report`. It waits ten seconds between completed reporting rounds.
+
+- Each local journal has a persistent client UUID. The web API mirrors a local job using workspace, client and job UUIDs and stores a deterministic run ID using the original local run UUID. Mirrored jobs have `enabled=false` and `command=ingested-run`, and the web API rejects attempts to edit or manually trigger them.
+- Terminal statuses include Success, Failed, Timeout, Interrupted and Skipped. The web result contains the final recorded output and total attempt count. The detailed attempts and original schedule are available in the local journal.
+- The API writes the result, usage and matching alerts in one transaction. Replaying an already-stored run returns its acknowledgment without creating another result or incrementing usage.
+- The local result remains pending until an accepted response names the original run ID. The reporting loop uses a 30-second HTTP request timeout. A network or validation failure postpones the round, preserving remaining results; a permanently rejected first report may delay the rest of that target's queue.
+- A pending record is bound to its first URL/workspace target. Changing the workspace or URL leaves already-bound unacknowledged records pending for their original target. Local-only mode disables uploads. When enabled later, previously unbound terminal records can be submitted to the selected workspace.
+
+The local reporting connection status and pending result count are visible in the WinForms client. The web dashboard does not receive live local process output, active attempt progress or local schedule edit controls.
 
 ## Alerts and notifications
 

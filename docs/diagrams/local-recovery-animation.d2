@@ -1,0 +1,93 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 24
+    title: Recovery walkthrough
+    description: Example of an enabled unpaused local job with RetryOnRestart. The original run stays interrupted and a separate recovery run is queued once.
+    animate-interval: 4000ms
+    animate-duration: 300ms
+    animate-progress-color: "#2563EB"
+    data: {elk-nodeNodeBetweenLayers: 24; elk-nodeNode: 18}
+  }
+}
+direction: right
+caption: "1 / 5   Reserve the scheduled run" {
+  near: top-center
+  width: 780
+  height: 44
+  style: {fill: transparent; stroke-width: 0; font-size: 21; bold: true; font-color: "#0F172A"}
+}
+journal: "Run A · QUEUED\nSlot and cursor persisted" {
+  class: neutral
+  width: 210
+  height: 90
+  style.fill: "#E7F5F3"
+  style.stroke: "#0F766E"
+  style.font-color: "#134E4A"
+}
+process: "Attempt\nWaiting to claim" {
+  class: neutral
+  width: 210
+  height: 90
+}
+recovery: "Recovery\nPending" {
+  class: neutral
+  width: 210
+  height: 90
+}
+replacement: "Run B\nNot created yet" {
+  class: neutral
+  width: 210
+  height: 90
+}
+journal -> process
+process -> recovery
+recovery -> replacement
+
+steps: {
+  claim: {
+    caption: "2 / 5   Persist attempt, then start process"
+    journal: "Run A · RUNNING\nAttempt record exists"
+    process: "Attempt 1 · RUNNING\nProcess executing"
+    process.style.fill: "#E8F1FF"
+    process.style.stroke: "#2563EB"
+    process.style.font-color: "#123A80"
+    (journal -> process)[0].style.animated: true
+    (journal -> process)[0].style.stroke: "#2563EB"
+  }
+  crash: {
+    caption: "3 / 5   Worker stops unexpectedly"
+    process: "Attempt 1 · uncertain\nProcess interrupted"
+    process.style.fill: "#FDECEC"
+    process.style.stroke: "#B91C1C"
+    process.style.font-color: "#7F1D1D"
+    (journal -> process)[0].style.animated: false
+    (journal -> process)[0].style.stroke: "#64748B"
+  }
+  reconcile: {
+    caption: "4 / 5   Restart reconciles the journal"
+    journal: "Run A · INTERRUPTED\nOriginal history retained"
+    journal.style.fill: "#FDECEC"
+    journal.style.stroke: "#B91C1C"
+    journal.style.font-color: "#7F1D1D"
+    process: "Attempt 1\nINTERRUPTED"
+    recovery: "Policy permits\none recovery run"
+    recovery.style.fill: "#E7F5F3"
+    recovery.style.stroke: "#0F766E"
+    recovery.style.font-color: "#134E4A"
+    (process -> recovery)[0].style.stroke: "#0F766E"
+    (process -> recovery)[0].style.animated: true
+  }
+  next: {
+    caption: "5 / 5   New recovery run is durably queued"
+    replacement: "Run B · QUEUED\nRECOVERY / count 1"
+    replacement.style.fill: "#E8F1FF"
+    replacement.style.stroke: "#2563EB"
+    replacement.style.font-color: "#123A80"
+    (process -> recovery)[0].style.animated: false
+    (recovery -> replacement)[0].style.stroke: "#2563EB"
+    (recovery -> replacement)[0].style.animated: true
+  }
+}

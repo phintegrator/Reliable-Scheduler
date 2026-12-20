@@ -3,42 +3,36 @@ vars: {
   d2-config: {
     layout-engine: elk
     theme: 1
-    pad: 28
-    data: {
-      elk-nodeNodeBetweenLayers: 36
-      elk-nodeNode: 24
-      elk-edgeNodeBetweenLayers: 20
-      elk-edgeEdgeBetweenLayers: 24
-      elk-padding: "[top=32,left=28,bottom=28,right=28]"
-    }
-    title: Cadence run lifecycle
-    description: Manual and due scheduled runs are queued, claimed with a fixed lease, executed by the Rust agent, and completed or interrupted.
+    pad: 22
+    title: Cadence web-claimed run lifecycle
+    description: Web-managed slots materialize when agents poll. Claimed runs execute remotely and configured workers preserve completed reports for replay.
+    data: {elk-nodeNodeBetweenLayers: 28; elk-nodeNode: 22; elk-edgeNodeBetweenLayers: 18}
   }
 }
 direction: down
-inputs: Run sources {
-  class: boundary
-  manual: Manual trigger {class: component}
-  cron: Cron evaluation during claim {class: component}
-}
-queue: QUEUED {class: neutral}
-skipped: SKIPPED {class: neutral}
-claim: "Claim transaction\nAssign key and lease" {class: transaction}
-running: RUNNING {class: worker}
+manual: "Manual trigger" {class: component}
+cron: "Cron evaluation on claim" {class: component}
+queue: "QUEUED" {class: neutral}
+skipped: "SKIPPED" {class: neutral}
+claim: "Claim transaction\nAssign key + fixed lease" {class: transaction}
+running: "RUNNING" {class: worker}
 execute: "Rust agent\nExecute and retry" {class: worker}
-complete: "Completion transaction\nJournal result and usage" {class: transaction}
-success: SUCCESS {class: success}
-failed: FAILED / TIMEOUT {class: failure}
-interrupted: INTERRUPTED {class: failure}
-alerts: "Notification and\nalert records" {class: component}
-inputs.manual -> queue
-inputs.cron -> queue: eligible slot
-inputs.cron -> skipped: missed with SKIP
-queue -> claim
-claim -> running
-running -> execute
-running -> interrupted: lease expired
-execute -> complete
+persist: "Configured agent\npending-run.json" {class: storage}
+complete: "Completion transaction\nResult + usage + alerts" {class: transaction}
+success: "SUCCESS" {class: success}
+failed: "FAILED / TIMEOUT" {class: failure}
+interrupted: "INTERRUPTED\nAgent shutdown" {class: failure}
+lease_expired: "INTERRUPTED\nLease expired on later claim" {class: failure}
+manual -> queue
+cron -> queue: Eligible {class: flow}
+cron -> skipped: Missed with Skip
+queue -> claim: {class: flow}
+claim -> running: {class: flow}
+running -> execute: {class: flow}
+running -> lease_expired
+execute -> persist: Terminal result {class: flow}
+execute -> complete: Environment-only
+persist -> complete: Submit / replay {class: flow}
 complete -> success
 complete -> failed
-failed -> alerts
+complete -> interrupted

@@ -8,7 +8,7 @@ The native WinForms client is built with .NET 10 and controls the Rust schedulin
 
 | Schedule | IPC discriminator | Fields | Behavior |
 | --- | --- | --- | --- |
-| Once | once | atUtc | One fixed UTC slot; a past date saved in the editor is due on the next tick |
+| Once | once | atUtc | One fixed UTC slot; a past date is handled according to the missed-slot policy |
 | Interval | interval | intervalMinutes, firstRunUtc | Repeating elapsed-minute slots anchored to the first run; minimum one minute |
 | Daily | daily | localTime | Host-local wall-clock time each day |
 | Weekly | weekly | localTime, days | Host-local wall-clock time on selected weekdays |
@@ -42,7 +42,7 @@ The worker records a heartbeat approximately once per second, including while pa
 - CatchUp Skip records the overdue slot as Skipped when it is more than 60 seconds late.
 - An eligible job reserves a queued row and advances to the next slot in a SQLite transaction before execution.
 
-RunOnce collapses missed occurrences to one applicable slot and advances to a future slot. The persisted pause state holds scheduled work across restart. Manual runs and retries remain available.
+RunOnce materializes the stored due slot once and advances directly to the next future slot, even when multiple intervals elapsed. The persisted pause state holds scheduled work across restart. Manual runs and previously queued retries remain available. Up to four local jobs execute concurrently. A run snapshots its definition on queueing, so editing a job affects future reservations instead of changing an existing attempt.
 
 ## Execution and history
 
@@ -54,15 +54,17 @@ The service attempts a Windows execution-state request while jobs are active. It
 
 ## Interruption recovery
 
-On startup, the Rust worker restores the persisted pause flag and reconciles unfinished Running rows as Interrupted.
+On startup, the Rust worker restores the persisted pause flag and reconciles unfinished Running rows and unhandled Interrupted rows. The original run remains Interrupted.
+
+![Interruption policy flow](diagrams/local-recovery.svg)
 
 | Policy | Behavior |
 | --- | --- |
-| RequireReview | Preserve the interrupted record and emit a review event |
-| RetryOnRestart | Retry once for an enabled job when the scheduler is not paused and this is the first interruption for that slot |
-| Skip | Preserve the interrupted record and log the policy decision |
+| RequireReview | Preserve the interrupted record and record that review is required |
+| RetryOnRestart | Queue one new Recovery run for an enabled job when scheduling is unpaused and the recovery count is zero; interruption of that recovery run requires review |
+| Skip | Preserve the interrupted record and record the policy decision |
 
-An interrupted retry may be unsafe if the earlier process completed external work before the service recorded the result. See [Reliability and security](reliability-security.md).
+An interrupted retry may be unsafe if the earlier process completed external work before the service recorded the result. See the [animated recovery walkthrough](diagrams/local-recovery-animation.svg) and [Reliability and security](reliability-security.md).
 
 ## Deployment and packaging
 
@@ -84,6 +86,8 @@ To make a self-contained Windows x64 distribution, run:
 The default output is `agent/dist/ReliableSchedulerClient`. The package contains the Rust service and native C# WinForms executable, installer, launcher, diagnostics scripts and README. The PowerShell package script accepts `-OutputDir` to select a different destination.
 
 The service is named ReliableSchedulerAgent and runs as LocalService with a dedicated service SID. The installed desktop UI uses an elevated administrator connection to the service pipe. Scheduled interactive GUI applications are not supported in the service session.
+
+For standalone mode, open `agent/Launch.cmd` from the repository root or double-click the packaged WinForms executable beside its Rust agent. The UI starts a current-user local worker when no installed service is selected. Standalone and installed modes use different journal directories. To enable optional Cadence monitoring and web claims, configure the installed Rust service with the workspace execution key as described in [client configuration](client-configuration.md).
 
 ## Legacy migration
 

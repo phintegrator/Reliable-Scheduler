@@ -1,0 +1,28 @@
+...@palette
+vars: {
+  d2-config: {
+    layout-engine: elk
+    theme: 1
+    pad: 22
+    title: Connected local result reporting
+    description: Terminal local runs remain durable and are acknowledged after the Cadence transaction. Upload failure cannot stop local scheduling.
+    data: {elk-nodeNodeBetweenLayers: 28; elk-nodeNode: 20; elk-edgeNodeBetweenLayers: 16}
+  }
+}
+direction: down
+run: "Local terminal run\nOriginal UUID + result" {class: storage}
+bind: "Reporter checks workspace\nPersist target and pending ack" {class: transaction}
+send: "Select up to 20 pending\nHTTPS POST local-report" {class: worker}
+api: "Cadence authenticates\nWorkspace + client + run" {class: worker}
+commit: "New identity\nAtomic run + usage + alerts\nMirror disabled job" {class: transaction}
+ack: "Accepted + matching\noriginal run UUID" {class: success}
+confirmed: "Local journal\nMark acknowledged" {class: storage}
+wait: "Keep local result pending\nTry again in next round" {class: failure}
+run -> bind: {class: flow}
+bind -> send: {class: flow}
+send -> api: {class: flow}
+api -> commit: {class: flow}
+api -> ack: Replay
+commit -> ack: {class: flow}
+ack -> confirmed: {class: flow}
+send -> wait: Error

@@ -14,15 +14,24 @@ This document records the implemented mechanisms and the limits relevant to oper
 | Process or scheduler crash | Startup marks unfinished runs Interrupted, applies interruption policy | Later claim marks expired lease INTERRUPTED; no automatic reclaim |
 | Shutdown during retry wait | Retry state and next eligible attempt time persist; unfinished process attempts are reconciled | Graceful stop attempts an Interrupted report; completed configured-client reports are persisted and replayed after restart |
 | Scheduler offline while work queued | Stored next slot and journal survive | Manual queued rows persist; scheduled slots are created when agents poll |
-| Result report replay | Desktop internal journal operations are separate | Completion only updates Running rows, so repeated terminal completion avoids duplicate usage |
+| Result report replay | Connected clients persist local report target and acknowledgement; web ingestion deduplicates workspace/client/run identity | Completion only updates Running rows; configured remote completion is persisted before sending |
+| Control-plane outage | Local schedules and retries continue, local results accumulate in SQLite | New web claims wait for connectivity; saved remote completion is replayed before further claims |
 | Alert delivery uncertainty | Local service events surfaced by tray | HTTP response recorded; expired Sending marked Failed |
 | External side effects | Process may have completed before result recorded | Same uncertainty; no exactly-once execution guarantee |
 
-Both schedulers journal available results and attempt to prevent duplicate scheduling. A transaction can reserve a run, but it cannot make an arbitrary external command and its external effects atomic with the database. Jobs that modify external state should use their own idempotency, transaction or reconciliation mechanism.
+Both scheduling paths journal available results and attempt to prevent duplicate scheduling. A committed reservation tracks the run, while external process effects remain outside the database transaction. Jobs that modify external state should use their own idempotency, transaction or reconciliation mechanism.
 
 The Rust local worker restores its persisted pause state during startup. Manual runs and previously queued retries may still execute while schedules are paused.
 
-The web worker's claim lease is fixed and can last much longer than the poll interval. Expiry is checked during later claim requests. It does not prove that the original process stopped. The system does not renew leases, cancel remote jobs, maintain agent heartbeats or recover a completion that was never persisted. Configured agents persist the result before sending and replay it after restart.
+The local worker records a heartbeat approximately once per second; `ping` rejects a stale heartbeat of six seconds or more. Connected workers additionally record local reporting status. The web worker's claim lease is fixed and expiry is checked during later claim requests. Lease expiry records a run as Interrupted without establishing that its original process stopped. Web leases are unrenewed and remote cancellation and server-side agent heartbeats are unimplemented. Configured workers preserve remote results that have reached the pending-report file; outcomes lost before persistence remain uncertain.
+
+## Interruption recovery
+
+![Animated local interruption recovery](diagrams/local-recovery-animation.svg)
+
+After restart, the Rust worker marks unfinished Running attempts and their parent runs Interrupted within one transaction. It also handles unreviewed Interrupted rows from a graceful shutdown. If the original run's policy allows RetryOnRestart, its job still exists and is enabled, scheduling is unpaused, and recovery count is zero, the worker inserts a new queued Recovery run with a distinct ID. The original interrupted record remains visible. A second interrupted recovery run is marked for review. Failed and timed-out attempts follow their separate retry policy within the same run and preserve the next retry timestamp.
+
+[Static recovery diagram](diagrams/local-recovery.svg) shows all recovery branches at once.
 
 ## Authentication and trust model
 
@@ -49,9 +58,9 @@ Use HTTPS for remote Cadence traffic. The HTTP receiver configuration is reachab
 
 ## Known boundaries and maintenance
 
-- Desktop has no sleep wake timer, per-job logged-in-user execution, or multi-host control plane integration.
+- The local worker has no sleep wake timer or per-job logged-in-user execution. Connected local workers report outcomes to Cadence, but local definitions cannot be dispatched or edited centrally.
 - The web service does not schedule work in the absence of agent polling.
-- The Windows agent now has a native service installer and durable pending-result store. Worker affinity, renewable leases, heartbeats and remote cancellation remain unimplemented.
+- The Windows agent has a native service installer, local heartbeat and durable pending-result stores. Web worker affinity, renewable leases, server-side agent heartbeats and remote cancellation remain unimplemented.
 - The web run log retains only the final attempt; temp files may consume disk while commands run.
 - Webhook delivery does not implement signing or automatic retransmission of failed sends.
 - Email, billing payment processing, scheduled retention cleanup, universal quota enforcement and silent-job/usage-warning alerts are incomplete.
@@ -61,13 +70,24 @@ Use HTTPS for remote Cadence traffic. The HTTP receiver configuration is reachab
 
 ## Evidence and validation scope
 
-Read the implementation rather than relying on UI labels for behavior. The protocol and persistence code relevant here is located in:
+| Evidence | Verification |
+| --- | --- |
+| Rust local unit tests | Schedule calculation, atomic slot and claim deduplication, catch-up, pause, retry delay, interruption policy and offline execution |
+| Rust graceful stop and abrupt restart tests | Process interruption, offline journal recovery after terminating and restarting a real worker |
+| C#–Rust smoke test | Actual named-pipe client, Windows command execution, stdout, failure and retry details, event notifications, pause, restart, deletion, optional read-only legacy import |
+| Remote agent restart smoke | Pending remote result replay and Windows process-tree containment against an isolated mock API |
+| Web agent smoke | Real web claims, command execution, cron, timeout, retries and webhook delivery against an isolated database and receiver |
+| End-to-end connected local reporting | Implemented protocol and type-checked web route; isolated outage/reconnect and duplicate-delivery integration validation is still required |
+| Installed service reboot and forced power loss | Installer and process recovery mechanisms are implemented; boot recovery and power-loss scenarios require verification on an elevated test host |
 
-- [Desktop IPC and ACL](../desktop/src/ReliableScheduler.Service/IpcServer.cs)
-- [Desktop slot reservation](../desktop/src/ReliableScheduler.Service/SqliteStore.cs)
-- [Desktop recovery](../desktop/src/ReliableScheduler.Service/RecoveryService.cs)
+The protocol and persistence code relevant here is located in:
+
+- [Rust desktop IPC and ACL](../agent/src/ipc.rs)
+- [Local slot reservation, retry state, recovery and report queue](../agent/src/local.rs)
+- [Windows service supervision](../agent/src/service.rs)
 - [Web authentication](../web/server/utils/auth.ts)
 - [Web agent key authentication](../web/server/utils/agent.ts)
 - [Web run claim](../web/server/api/agent/claim.post.ts)
 - [Web completion](../web/server/api/agent/complete.post.ts)
+- [Local result ingestion](../web/server/api/agent/local-report.post.ts)
 - [Rust execution and alert delivery](../agent/src/main.rs)

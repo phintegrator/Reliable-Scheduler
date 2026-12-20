@@ -30,6 +30,21 @@ The WinForms client sends JSON requests to the Rust named-pipe server. The Rust 
 
 Standalone mode uses a current-user pipe and journal. Installed services run as LocalService with a dedicated service SID, use delayed automatic startup and accept IPC from administrators and SYSTEM. Legacy definitions are imported disabled for review. Existing legacy history remains in the original journal.
 
+## Execution modes and ownership
+
+| Mode | Local schedules | Cadence claims | Local result reporting | State |
+| --- | --- | --- | --- | --- |
+| Standalone WinForms client | Yes | None | Disabled | Current-user SQLite journal |
+| Installed service with `-LocalOnly` | Yes | None | Disabled | Private ProgramData journal |
+| Installed connected service | Yes | Yes | Yes | Private ProgramData journal and pending remote completion file |
+| Environment-only foreground agent | None | Yes | None | In-memory remote result handling |
+
+An installed connected service runs three concurrent tasks: local scheduling, web claim execution and local result uploads. Local scheduling has its own concurrency limit of four and remains available during network failure. The remote claim loop executes one web run at a time. The local reporting loop authenticates to the configured workspace independently of remote claims.
+
+![Local reporting flow](diagrams/local-reporting.svg)
+
+Cadence receives terminal local run records, creates a disabled monitoring job for each local job identity and records its result. The WinForms client remains the editing and dispatch interface for those local definitions. Result records are bound to the configured URL and workspace before submission. The server deduplicates a replay using a workspace, client and run identifier. A local acknowledgement is written only after the server confirms the same run ID.
+
 ## Web runtime
 
 Nuxt renders the public site and signed-in dashboard. Nitro handles HTTP routes declared under server/api. The browser uses a session cookie and selected workspace ID. The backend resolves membership and permissions and reads or writes the database through Prisma.
@@ -44,10 +59,10 @@ A claim transaction updates expired leases, discovers due cron slots, advances t
 | --- | --- | --- |
 | Tray or desktop script to Windows service | One JSON line per named-pipe connection | Windows pipe ACL |
 | Browser to Cadence | HTTP(S), JSON and session cookie | User and workspace membership |
-| Agent to Cadence | HTTP(S), JSON and x-api-key | Workspace execution key |
+| Agent to Cadence | HTTP(S), JSON and x-api-key; claims, completions and local reports | Workspace execution key |
 | External scheduler to ingest | HTTP(S), JSON and x-api-key | Workspace ingest key |
 | Agent to external alert target | HTTP(S) POST | Configured receiver URL |
 
-Service data is under ProgramData; standalone data is under the current user LocalAppData. The Rust local SQLite journal is the authoritative source for desktop jobs and attempts. Web data follows DATABASE_URL, with a default of web/prisma/dev.db. The configured agent persists its final pending report in a local state file and replays it on restart. Temporary files hold command output. A crash before the report is persisted can strand a leased run until a later claim expires it. The Windows service host manages autostart and recovery independently of a user session.
+Service data is under ProgramData; standalone data is under the current user LocalAppData. The Rust local SQLite journal is the authoritative source for desktop jobs and attempts, including local reporting acknowledgements. Web data follows DATABASE_URL, with a default of web/prisma/dev.db. The configured agent persists a web-claimed run's final result in `pending-run.json` and replays it on restart. Temporary files hold command output. A crash before a remote result is persisted can strand a leased run until a later claim expires it. The Windows service host manages startup and recovery independently of a user session.
 
 See [Data model](data-model.md) for records and [Reliability and security](reliability-security.md) for guarantees and boundaries.

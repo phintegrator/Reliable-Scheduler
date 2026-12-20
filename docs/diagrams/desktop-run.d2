@@ -3,33 +3,30 @@ vars: {
   d2-config: {
     layout-engine: elk
     theme: 1
-    pad: 28
-    title: Local execution and recovery
-    description: The Rust worker persists scheduling decisions, claims, outcomes and retry delays before progressing. The C# UI observes the same durable state via IPC.
-    data: {
-      elk-nodeNodeBetweenLayers: 36
-      elk-nodeNode: 24
-      elk-edgeNodeBetweenLayers: 20
-      elk-padding: "[top=32,left=28,bottom=28,right=28]"
-    }
+    pad: 24
+    title: Local run lifecycle
+    description: Durable schedule materialization, manual dispatch, transactional claiming, process attempts and retry waiting.
+    data: {elk-nodeNodeBetweenLayers: 28; elk-nodeNode: 20; elk-edgeNodeBetweenLayers: 16}
   }
 }
 direction: down
-recover: "Reconcile interrupted attempts\nRestore persisted pause state" {class: worker}
-tick: "One-second worker tick\nEvaluate due enabled schedules" {class: worker}
-queue: "Reserve due slot + advance cursor\nSingle SQLite transaction" {class: transaction}
-claim: "Claim eligible queued run\nPersist attempt before launching" {class: transaction}
-execute: "Execute process tree\nTimeout and capture output" {class: worker}
-outcome: "Persist attempt outcome" {class: transaction}
-decision: "Retry required?" {class: decision}
+scheduled: "Due slot\nEnabled, unpaused" {class: component}
+manual: "Manual run\nExplicit user request" {class: component}
+reserve: "Transaction\nReserve slot + advance cursor" {class: transaction}
+skipped: "SKIPPED\nOverlap or missed Skip slot" {class: neutral}
+queue: "QUEUED\nDurable run record" {class: neutral}
+claim: "Transaction\nClaim run + insert attempt" {class: transaction}
+execute: "RUNNING\nManaged process tree" {class: worker}
+outcome: "Transaction\nCommit attempt result" {class: transaction}
 retry: "RETRY_WAIT\nPersist next eligible time" {class: neutral}
-terminal: "Terminal run status\nSuccess, failure, timeout or interruption" {class: success}
-recover -> tick
-tick -> queue
-queue -> claim
-claim -> execute
-execute -> outcome
-outcome -> decision
-decision -> retry: Yes
-retry -> claim: Delay expires
-decision -> terminal: No
+terminal: "Terminal result\nSUCCESS / FAILED / TIMEOUT / INTERRUPTED" {class: neutral}
+scheduled -> reserve: {class: flow}
+reserve -> skipped: Skip
+reserve -> queue: Eligible {class: flow}
+manual -> queue: No active work
+queue -> claim: {class: flow}
+claim -> execute: {class: flow}
+execute -> outcome: {class: flow}
+outcome -> retry: Failure / timeout + budget
+retry -> claim: Delay elapsed
+outcome -> terminal: Complete {class: flow}

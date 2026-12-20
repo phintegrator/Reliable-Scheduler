@@ -46,6 +46,8 @@ job: Job {
   workspaceId: string {constraint: foreign-key}
   schedule: string
   scheduleCursor: datetime?
+  enabled: bool
+  command: string
   style.fill: "#163A60"
   style.stroke: "#E1ECFA"
 }
@@ -55,9 +57,20 @@ run: Run {
   jobId: string {constraint: foreign-key}
   workspaceId: string {constraint: foreign-key}
   status: string
+  trigger: string
+  agentKeyId: string?
   leaseUntil: datetime?
   style.fill: "#134E4A"
   style.stroke: "#E3F3F0"
+}
+key: ApiKey {
+  shape: sql-table
+  id: string {constraint: primary-key}
+  workspaceId: string {constraint: foreign-key}
+  scopes: string
+  revokedAt: datetime?
+  style.fill: "#334155"
+  style.stroke: "#E9EEF3"
 }
 rule: AlertRule {
   shape: sql-table
@@ -78,9 +91,14 @@ delivery: WebhookDelivery {
   style.stroke: "#E9EEF3"
 }
 user.id -> membership.userId
+user.id -> workspace.ownerId
 workspace.id -> membership.workspaceId
 workspace.id -> job.workspaceId
 job.id -> run.jobId
+workspace.id -> run.workspaceId
+workspace.id -> key.workspaceId
+key.id -> run.agentKeyId: {style.stroke-dash: 4}
 workspace.id -> rule.workspaceId
+job.id -> rule.jobId
 rule.id -> delivery.alertRuleId
 run.id -> delivery.runId

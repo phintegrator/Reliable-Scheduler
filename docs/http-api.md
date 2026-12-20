@@ -154,6 +154,7 @@ Each endpoint requires x-api-key with the agent:execute scope. Claims are state-
 | GET /api/agent/status | No body | Workspace ID, key ID, name and execution scope; claims no work |
 | POST /api/agent/claim | No body | { run: null } or run with job configuration |
 | POST /api/agent/complete | Final result described below | { status: "SUCCESS" } etc. |
+| POST /api/agent/local-report | clientId, host, run (terminal local record) | { accepted: true, runId: original local run UUID } |
 | POST /api/agent/delivery-claim | No body | { delivery: null } or delivery with alertRule.target and alertRule.channel |
 | POST /api/agent/delivery-complete | id, responseCode (integer 100–599 or null) | { ok: true } |
 
@@ -175,6 +176,34 @@ Completion requires the original claiming key and a run ID. Accepted statuses ar
 ```
 
 A completion for a previously terminal run returns its current status without accumulating usage again. The configured agent preserves a local report for review if the server reports a different terminal status. Delivery completion requires the same claiming key. It marks the row SENT for 2xx and FAILED for other responses or null. Posting again to a terminal delivery does not overwrite its state.
+
+### Local run report
+
+This endpoint is used by configured connected Rust workers for completed local jobs. It accepts `clientId`, `run.id` and `run.jobId` as UUID strings, a nonempty `run.jobName`, safe-integer Unix epoch seconds for `scheduledAt` and `finishedAt`, optional `startedAt`, a terminal status, and an integer `attempts` from 0 through 2147483647. Optional fields include `trigger`, `exitCode`, `stdout`, `stderr`, `detail` and `host`. Output and names are length-limited by the API. Duration is derived from the supplied start and finish timestamps.
+
+```json
+{
+  "clientId": "c9697499-562d-4cd1-a282-e74e17dcc38f",
+  "host": "worker-01",
+  "run": {
+    "id": "6abb2293-6d92-42d3-9e08-dffa1adce869",
+    "jobId": "55fc780f-b846-463e-8fcb-bffbed1b7490",
+    "jobName": "Local heartbeat",
+    "scheduledAt": 1797638400,
+    "startedAt": 1797638400,
+    "finishedAt": 1797638402,
+    "status": "SUCCESS",
+    "trigger": "MANUAL",
+    "attempts": 1,
+    "exitCode": 0,
+    "stdout": "heartbeat",
+    "stderr": "",
+    "detail": ""
+  }
+}
+```
+
+The response is `{"accepted":true,"runId":"6abb2293-6d92-42d3-9e08-dffa1adce869"}`. Repeating the same workspace/client/run identity returns the same acknowledgment without incrementing usage or creating duplicate alerts. The route mirrors the job as a disabled client-managed monitoring record. Its schedule and execution stay in the local Rust journal; web job update and trigger requests are rejected. See [local reporting](web-agent.md#local-job-monitoring-in-cadence).
 
 ## Ingest protocol
 
