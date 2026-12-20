@@ -78,7 +78,7 @@ sc.exe qfailure ReliableSchedulerAgent</code></pre>
           <div class="card-body">
             <h2 class="card-title text-xl">Local job reporting</h2>
             <p class="text-sm text-base-content/60">Local schedules execute from the Rust worker's SQLite journal, including during network outages. Connected services upload terminal run results to Cadence using their Agent execution key. Each result has a persistent client UUID and original run UUID, so a retry after a lost acknowledgement returns the existing result. Pending results remain in the local journal until confirmed.</p>
-            <p class="text-sm text-base-content/60">Cadence displays these jobs as disabled monitoring records. Configure their schedules and start local runs in the WinForms client. Web-managed jobs require a connected execution agent to claim them.</p>
+            <p class="text-sm text-base-content/60">Cadence also mirrors the current local job inventory, including names, enabled state and schedule descriptions, before the first run. Configure their schedules and start local runs in the WinForms client. Web-managed jobs require a connected execution agent to claim them.</p>
           </div>
         </div>
 

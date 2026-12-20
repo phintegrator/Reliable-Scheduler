@@ -5,6 +5,7 @@ const CHANNELS = ['WEBHOOK', 'SLACK']
 definePageMeta({ layout: 'dashboard', middleware: 'auth', title: 'Alerts' })
 useHead({ title: 'Alerts' })
 const api = useApi()
+const auth = useAuth()
 const toast = useToast()
 const { data, pending, refresh } = await useAsyncData<any[]>('alerts', () => api.get('/api/alerts'), { watch: [useAuth().activeId] })
 const { data: jobs } = await useAsyncData<any>('jobs-simple', () => api.get('/api/jobs', { limit: 100 }), { watch: [useAuth().activeId] })
@@ -41,7 +42,7 @@ async function remove(id: string) {
     <PageHeader eyebrow="Incident response" title="Alert rules" subtitle="Route the failures that matter, straight to the right channel.">
       <template #actions>
         <button class="btn btn-ghost btn-sm" @click="refresh()"><RefreshCw :size="15" :class="{ 'animate-spin': pending }" /></button>
-        <button class="btn btn-primary btn-sm gap-2" @click="openCreate"><Plus :size="16" /> New rule</button>
+        <button v-if="auth.can('alert:create')" class="btn btn-primary btn-sm gap-2" @click="openCreate"><Plus :size="16" /> New rule</button>
       </template>
     </PageHeader>
 
@@ -54,7 +55,7 @@ async function remove(id: string) {
               <span class="grid size-11 place-items-center rounded-xl" :class="a.enabled ? 'bg-primary/10 text-primary' : 'bg-base-200 text-base-content/40'"><component :is="icons[a.channel] || BellRing" :size="21" /></span>
               <div><h3 class="card-title text-base">{{ a.name }}</h3><p class="text-xs text-base-content/45">{{ titleCase(a.type) }} · {{ titleCase(a.channel) }}</p></div>
             </div>
-            <input type="checkbox" class="toggle toggle-primary toggle-sm" :checked="a.enabled" @change="toggle(a)" />
+            <input v-if="auth.can('alert:update')" type="checkbox" class="toggle toggle-primary toggle-sm" :checked="a.enabled" :disabled="!auth.can('alert:update')" @change="toggle(a)" />
           </div>
           <div class="mt-2 space-y-1.5 text-xs">
             <div class="flex justify-between gap-3"><span class="text-base-content/45">Target</span><span class="max-w-48 truncate font-mono">{{ a.target }}</span></div>
@@ -63,9 +64,10 @@ async function remove(id: string) {
             <div class="flex justify-between"><span class="text-base-content/45">Deliveries</span><span class="badge badge-ghost badge-sm">{{ a._count.deliveries }}</span></div>
           </div>
           <div class="card-actions mt-3 justify-end gap-1">
-            <button class="btn btn-ghost btn-sm btn-circle" @click="openEdit(a)"><Pencil :size="15" /></button>
-            <button class="btn btn-ghost btn-sm btn-circle text-error" @click="remove(a.id)"><Trash2 :size="15" /></button>
+            <button v-if="auth.can('alert:update')" class="btn btn-ghost btn-sm btn-circle" @click="openEdit(a)"><Pencil :size="15" /></button>
+            <button v-if="auth.can('alert:delete')" class="btn btn-ghost btn-sm btn-circle text-error" @click="remove(a.id)"><Trash2 :size="15" /></button>
           </div>
+          <div v-if="!auth.can('alert:update')" class="mt-2 text-[11px] text-base-content/45">{{ auth.can('alert:create') ? 'Editing requires an admin' : 'Read-only access' }}</div>
         </div>
       </div>
       <NuxtLink to="/docs#webhooks" class="card card-hover border border-dashed border-primary/40 bg-primary/5">

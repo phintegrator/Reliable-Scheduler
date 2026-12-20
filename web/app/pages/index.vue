@@ -53,7 +53,7 @@ const faqs = [
                   <span class="size-2.5 rounded-full bg-error" /><span class="size-2.5 rounded-full bg-warning" /><span class="size-2.5 rounded-full bg-success" />
                   <span class="ml-2 text-xs font-semibold text-base-content/40">cadence / overview</span>
                 </div>
-                <span class="badge badge-success badge-sm gap-1"><span class="pulse-dot size-1.5 rounded-full bg-success" /> Live</span>
+                <span class="badge badge-outline badge-sm">Example dashboard</span>
               </div>
               <div class="stats stats-vertical w-full divide-base-200 rounded-xl bg-base-200/40 shadow-none sm:stats-horizontal">
                 <div class="stat px-4 py-3"><div class="stat-title text-xs">Success rate</div><div class="stat-value text-2xl text-success">99.4%</div><div class="stat-desc text-success">↗ 2.1% this week</div></div>

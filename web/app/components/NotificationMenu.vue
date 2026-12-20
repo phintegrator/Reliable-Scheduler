@@ -3,9 +3,16 @@ import { Bell, CheckCheck, CircleAlert, Clock3, Info, ArrowRight } from '@lucide
 const api = useApi()
 const items = ref<any[]>([])
 const unread = computed(() => items.value.filter(n => !n.read).length)
+let timer: ReturnType<typeof setInterval> | null = null
+let loading = false
 
 async function load() {
-  items.value = await api.get<any[]>('/api/notifications')
+  if (loading) return
+  loading = true
+  try {
+    items.value = await api.get<any[]>('/api/notifications')
+  } catch {
+  } finally { loading = false }
 }
 async function markAll() {
   await api.post('/api/notifications/read-all')
@@ -17,7 +24,20 @@ async function markOne(id: string) {
   const n = items.value.find(i => i.id === id)
   if (n) n.read = true
 }
-onMounted(load)
+function onVisible() {
+  if (document.visibilityState === 'visible') void load()
+}
+onMounted(() => {
+  void load()
+  timer = setInterval(() => { if (document.visibilityState === 'visible') void load() }, 30_000)
+  window.addEventListener('focus', onVisible)
+  document.addEventListener('visibilitychange', onVisible)
+})
+onUnmounted(() => {
+  if (timer) clearInterval(timer)
+  window.removeEventListener('focus', onVisible)
+  document.removeEventListener('visibilitychange', onVisible)
+})
 </script>
 
 <template>

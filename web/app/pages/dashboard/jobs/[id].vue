@@ -3,15 +3,20 @@ import {
   ArrowLeft, Play, Pause, Trash2, Clock3, Terminal, CircleCheckBig, CircleX,
   Timer, Settings2, ScrollText, Activity, Gauge, RefreshCw, ExternalLink,
 } from '@lucide/vue'
+import { schedulePreview } from '~/utils/schedule'
 definePageMeta({ layout: 'dashboard', middleware: 'auth', title: 'Job details' })
 useHead({ title: 'Job details' })
 const route = useRoute()
 const api = useApi()
+const auth = useAuth()
 const toast = useToast()
 const id = String(route.params.id)
 const tab = ref<'overview' | 'runs' | 'settings'>('overview')
-const { data, pending, refresh } = await useAsyncData<any>(`job-${id}`, () => api.get(`/api/jobs/${id}`))
+const { data, pending, refresh } = await useAsyncData<any>(`job-${id}`, () => api.get(`/api/jobs/${id}`), { deep: true })
 const confirm = ref(false)
+const saving = ref(false)
+const saveError = ref('')
+const scheduleError = computed(() => data.value ? schedulePreview(data.value.schedule, data.value.timezone).error : '')
 
 async function toggle() {
   await api.patch(`/api/jobs/${id}`, { enabled: !data.value.enabled })
@@ -24,14 +29,21 @@ async function trigger() {
   await refresh()
 }
 async function saveSettings() {
+  if (saving.value) return
   const j = data.value
-  await api.patch(`/api/jobs/${id}`, {
+  saveError.value = schedulePreview(j.schedule, j.timezone).error
+  if (saveError.value) return
+  saving.value = true
+  try {
+    await api.patch(`/api/jobs/${id}`, {
     name: j.name, description: j.description, schedule: j.schedule, timezone: j.timezone,
     command: j.command, workingDir: j.workingDir, timeoutSec: j.timeoutSec, retries: j.retries, retryDelaySec: j.retryDelaySec,
     catchUpPolicy: j.catchUpPolicy, tags: Array.isArray(j.tags) ? j.tags : JSON.parse(j.tags || '[]'),
-  })
-  toast.success('Settings saved')
-  await refresh()
+    })
+    toast.success('Settings saved')
+    await refresh()
+  } catch (error: any) { saveError.value = error?.data?.data?.message || error?.data?.statusMessage || 'Could not save job configuration.' }
+  finally { saving.value = false }
 }
 async function remove() {
   await api.del(`/api/jobs/${id}`)
@@ -46,17 +58,17 @@ async function remove() {
     <div v-if="pending && !data" class="skeleton h-96 rounded-2xl" />
     <template v-else-if="data">
       <PageHeader :eyebrow="data.project?.name || 'Unassigned project'" :title="data.name" :subtitle="data.description || data.command">
-        <template #actions>
-          <button class="btn btn-outline btn-sm gap-2" @click="toggle"><component :is="data.enabled ? Pause : Play" :size="15" /> {{ data.enabled ? 'Pause' : 'Enable' }}</button>
-          <button class="btn btn-primary btn-sm gap-2" @click="trigger"><Play :size="15" /> Run now</button>
-          <button class="btn btn-ghost btn-sm btn-circle text-error" @click="confirm = true"><Trash2 :size="16" /></button>
+        <template v-if="data.command !== 'ingested-run'" #actions>
+          <button v-if="auth.can('job:update')" class="btn btn-outline btn-sm gap-2" @click="toggle"><component :is="data.enabled ? Pause : Play" :size="15" /> {{ data.enabled ? 'Pause' : 'Enable' }}</button>
+          <button v-if="auth.can('run:create')" class="btn btn-primary btn-sm gap-2" @click="trigger"><Play :size="15" /> Run now</button>
+          <button v-if="auth.can('job:delete')" class="btn btn-ghost btn-sm btn-circle text-error" @click="confirm = true"><Trash2 :size="16" /></button>
         </template>
       </PageHeader>
 
       <div class="mb-5 flex flex-wrap gap-2">
-        <span class="badge badge-outline gap-1"><Clock3 :size="13" /> {{ cronDescription(data.schedule) }}</span>
-        <span class="badge badge-ghost font-mono">{{ data.schedule }}</span>
-        <span class="badge badge-ghost">{{ data.timezone }}</span>
+        <span class="badge badge-outline gap-1"><Clock3 :size="13" /> {{ data.command === 'ingested-run' ? (data.id.startsWith('local_') ? data.schedule : 'External schedule') : cronDescription(data.schedule) }}</span>
+        <span v-if="data.command !== 'ingested-run'" class="badge badge-ghost font-mono">{{ data.schedule }}</span>
+        <span v-if="data.command !== 'ingested-run'" class="badge badge-ghost">{{ data.timezone }}</span>
         <span v-for="t in data.tags" :key="t" class="badge badge-primary badge-outline">#{{ t }}</span>
         <span class="badge" :class="data.enabled ? 'badge-success' : 'badge-ghost'">{{ data.enabled ? 'Enabled' : 'Paused' }}</span>
       </div>
@@ -64,7 +76,7 @@ async function remove() {
       <div class="tabs tabs-bordered mb-5">
         <button class="tab gap-2" :class="{ 'tab-active': tab === 'overview' }" @click="tab = 'overview'"><Activity :size="16" /> Overview</button>
         <button class="tab gap-2" :class="{ 'tab-active': tab === 'runs' }" @click="tab = 'runs'"><ScrollText :size="16" /> Runs <span class="badge badge-sm">{{ data.stats.total }}</span></button>
-        <button class="tab gap-2" :class="{ 'tab-active': tab === 'settings' }" @click="tab = 'settings'"><Settings2 :size="16" /> Settings</button>
+        <button v-if="data.command !== 'ingested-run' && auth.can('job:update')" class="tab gap-2" :class="{ 'tab-active': tab === 'settings' }" @click="tab = 'settings'"><Settings2 :size="16" /> Settings</button>
       </div>
 
       <template v-if="tab === 'overview'">
@@ -76,7 +88,8 @@ async function remove() {
         </div>
 
         <div class="mt-5 grid gap-5 lg:grid-cols-3">
-          <div class="card border border-base-200 bg-base-100 lg:col-span-2">
+          <div v-if="data.command === 'ingested-run'" class="card border border-base-200 bg-base-100 lg:col-span-2"><div class="card-body"><h2 class="card-title text-lg">Client managed job</h2><p class="text-sm">{{ data.description }}</p><p class="text-sm text-base-content/60">Open the Windows client to edit its schedule or run it manually.</p></div></div>
+          <div v-else class="card border border-base-200 bg-base-100 lg:col-span-2">
             <div class="card-body">
               <h2 class="card-title text-lg">Configuration</h2>
               <div class="grid gap-3 sm:grid-cols-2">
@@ -131,15 +144,15 @@ async function remove() {
             <h2 class="card-title text-lg">Job settings</h2>
             <div class="mt-3 grid gap-3 sm:grid-cols-2">
               <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Name</span><input v-model="data.name" class="input input-sm" /></label>
-              <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Schedule</span><input v-model="data.schedule" class="input input-sm font-mono" /></label>
+              <ScheduleEditor :key="id" v-model="data.schedule" v-model:timezone="data.timezone" class="sm:col-span-2" />
               <label class="form-control sm:col-span-2"><span class="label-text text-xs font-bold uppercase tracking-wider">Description</span><input v-model="data.description" class="input input-sm" /></label>
               <label class="form-control sm:col-span-2"><span class="label-text text-xs font-bold uppercase tracking-wider">Command</span><input v-model="data.command" class="input input-sm font-mono" /></label>
               <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Timeout (s)</span><input v-model.number="data.timeoutSec" type="number" class="input input-sm" /></label>
               <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Retries</span><input v-model.number="data.retries" type="number" class="input input-sm" /></label>
               <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Retry delay (s)</span><input v-model.number="data.retryDelaySec" type="number" min="0" class="input input-sm" /></label><label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Catch-up</span><select v-model="data.catchUpPolicy" class="select select-sm"><option>RUN_ONCE</option><option>SKIP</option><option>ALWAYS</option></select></label>
-              <label class="form-control"><span class="label-text text-xs font-bold uppercase tracking-wider">Timezone</span><input v-model="data.timezone" class="input input-sm" /></label>
             </div>
-            <div class="card-actions mt-4"><button class="btn btn-primary btn-sm" @click="saveSettings">Save changes</button></div>
+            <div v-if="saveError" class="alert alert-error" role="alert">{{ saveError }}</div>
+            <div class="card-actions mt-4 items-center"><p v-if="scheduleError" class="mr-auto text-xs text-error" role="status">Correct the schedule before saving.</p><button class="btn btn-primary btn-sm" :disabled="saving || !!scheduleError" @click="saveSettings"><span v-if="saving" class="loading loading-spinner loading-sm" />{{ saving ? 'Saving…' : 'Save changes' }}</button></div>
           </div>
         </div>
       </template>

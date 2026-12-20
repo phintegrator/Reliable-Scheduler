@@ -24,14 +24,17 @@ const donut = computed(() => Object.entries(data.value?.statusCounts || {}).map(
 const kpiCards = computed(() => {
   const k = data.value?.kpis || {}
   return [
-    { label: 'Success rate', value: `${k.successRate ?? 0}%`, sub: `${k.failedRuns ?? 0} failed runs`, icon: CircleCheckBig, tone: 'text-success', spark: data.value?.series?.map((s: any) => s.success) || [] },
+    { label: 'Success rate', value: k.successRate == null ? '—' : `${k.successRate}%`, sub: `${k.failedRuns ?? 0} failed runs`, icon: CircleCheckBig, tone: 'text-success', spark: data.value?.series?.map((s: any) => s.success) || [] },
     { label: 'Runs this month', value: formatNumber(k.runsThisMonth), sub: 'across all jobs', icon: Activity, tone: 'text-primary', spark: data.value?.series?.map((s: any) => s.total) || [] },
-    { label: 'Active jobs', value: `${k.activeJobs ?? 0}/${k.jobs ?? 0}`, sub: `${k.projects ?? 0} projects`, icon: ListTodo, tone: 'text-secondary', spark: [2, 4, 3, 6, 5, 8, 7, 9] },
-    { label: 'Avg duration', value: formatDuration(k.avgDurationMs), sub: 'last 14 days', icon: Timer, tone: 'text-info', spark: data.value?.series?.map((s: any) => Math.round(s.durationMs / 8)) || [] },
+    { label: 'Active jobs', value: `${k.activeJobs ?? 0}/${k.jobs ?? 0}`, sub: `${k.projects ?? 0} projects`, icon: ListTodo, tone: 'text-secondary', spark: [] },
+    { label: 'Avg duration', value: formatDuration(k.avgDurationMs), sub: 'last 14 days', icon: Timer, tone: 'text-info', spark: data.value?.series?.map((s: any) => s.total ? Math.round(s.durationMs / s.total) : 0) || [] },
   ]
 })
 
 async function triggerRefresh() { await refresh(); toast.info('Dashboard refreshed') }
+let timer: ReturnType<typeof setInterval>
+onMounted(() => { timer = setInterval(() => { if (!pending.value) void refresh() }, 10000) })
+onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
@@ -39,7 +42,7 @@ async function triggerRefresh() { await refresh(); toast.info('Dashboard refresh
     <PageHeader eyebrow="Workspace pulse" title="Good to see you." :subtitle="`Here's what's happening in ${auth.activeWorkspace.value?.name || 'your workspace'} today.`">
       <template #actions>
         <button class="btn btn-ghost btn-sm gap-2" @click="triggerRefresh"><RefreshCw :size="15" :class="{ 'animate-spin': pending }" /> Refresh</button>
-        <NuxtLink to="/dashboard/jobs" class="btn btn-primary btn-sm gap-2"><Plus :size="16" /> New job</NuxtLink>
+        <NuxtLink v-if="auth.can('job:create')" to="/dashboard/jobs" class="btn btn-primary btn-sm gap-2"><Plus :size="16" /> New job</NuxtLink>
       </template>
     </PageHeader>
 
@@ -48,6 +51,16 @@ async function triggerRefresh() { await refresh(); toast.info('Dashboard refresh
     </div>
 
     <template v-else-if="data">
+      <div class="card mb-5 border border-base-200 bg-base-100">
+        <div class="card-body gap-3 p-4">
+          <div class="flex items-center justify-between"><h2 class="font-bold">Execution agents</h2><NuxtLink to="/dashboard/api-keys" class="btn btn-outline btn-sm">Connect Windows client</NuxtLink></div>
+          <p v-if="!data.agents.length" class="text-sm text-base-content/60">No execution keys created. Connect a client to receive its jobs and run history.</p>
+          <div v-for="agent in data.agents" :key="agent.id" class="flex flex-wrap items-center gap-3 rounded-lg bg-base-200/50 p-3 text-sm">
+            <span class="badge" :class="agent.connected ? 'badge-success' : 'badge-warning'">{{ agent.connected ? 'Connected' : agent.lastUsedAt ? 'Offline or delayed' : 'Awaiting connection' }}</span>
+            <span class="font-semibold">{{ agent.name }}</span><span v-if="agent.inventorySyncedAt" class="text-xs text-base-content/60">{{ agent.inventoryHost }} · {{ agent.inventoryJobCount }} jobs received</span><span class="ml-auto text-xs text-base-content/60">{{ agent.lastUsedAt ? `Last contact ${formatDate(agent.lastUsedAt)}` : 'No contact yet' }}</span>
+          </div>
+        </div>
+      </div>
       <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div v-for="card in kpiCards" :key="card.label" class="card card-hover border border-base-200 bg-base-100">
           <div class="card-body gap-1 p-4">
@@ -58,7 +71,7 @@ async function triggerRefresh() { await refresh(); toast.info('Dashboard refresh
             <div class="text-3xl font-extrabold tracking-tight tabular-nums">{{ card.value }}</div>
             <div class="flex items-end justify-between gap-2">
               <span class="text-xs text-base-content/45">{{ card.sub }}</span>
-              <div class="w-24 opacity-70"><charts-sparkline :values="card.spark" :height="28" /></div>
+              <div v-if="card.spark.length" class="w-24 opacity-70"><charts-sparkline :values="card.spark" :height="28" /></div>
             </div>
           </div>
         </div>
@@ -81,10 +94,11 @@ async function triggerRefresh() { await refresh(); toast.info('Dashboard refresh
 
         <div class="card border border-base-200 bg-base-100">
           <div class="card-body items-center">
-            <div class="flex w-full items-center justify-between"><h2 class="card-title text-lg">Health</h2><span class="badge badge-success badge-sm gap-1"><span class="pulse-dot size-1.5 rounded-full bg-success" /> Live</span></div>
-            <div class="radial-progress my-3 text-primary" :style="{ '--value': data.healthScore }" role="progressbar">
+            <div class="flex w-full items-center justify-between"><h2 class="card-title text-lg">Health</h2></div>
+            <div v-if="data.healthScore !== null" class="radial-progress my-3 text-primary" :style="{ '--value': data.healthScore }" role="progressbar">
               <span class="text-lg font-extrabold">{{ data.healthScore }}<span class="text-xs">%</span></span>
             </div>
+            <p v-else class="my-4 text-sm text-base-content/60">Awaiting run data</p>
             <div class="charts-donut w-full"><charts-donut-chart :data="donut" :size="130" :thickness="18" /></div>
           </div>
         </div>
@@ -119,7 +133,7 @@ async function triggerRefresh() { await refresh(); toast.info('Dashboard refresh
         <div class="space-y-5">
           <div class="card border border-base-200 bg-base-100">
             <div class="card-body">
-              <div class="flex items-center justify-between"><h2 class="card-title text-lg">Monthly quota</h2><span class="badge badge-primary badge-sm">{{ data.kpis.plan }}</span></div>
+              <div class="flex items-center justify-between"><h2 class="card-title text-lg">Monthly quota</h2><span class="badge badge-primary badge-sm">{{ data.workspace?.plan }}</span></div>
               <div class="mt-1 flex items-end gap-2"><span class="text-3xl font-extrabold tabular-nums">{{ formatNumber(data.kpis.quota) }}</span><span class="pb-1 text-sm text-base-content/45">/ {{ formatNumber(data.kpis.quotaLimit) }} runs</span></div>
               <progress class="progress progress-primary mt-3 w-full" :value="data.kpis.quotaPercent" max="100" />
               <div class="mt-2 flex items-center justify-between text-xs text-base-content/50"><span>{{ data.kpis.quotaPercent }}% used</span><NuxtLink to="/dashboard/billing" class="link link-primary">Manage plan</NuxtLink></div>

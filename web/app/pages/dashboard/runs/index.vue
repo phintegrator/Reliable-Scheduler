@@ -14,6 +14,9 @@ const { data, pending, refresh } = await useAsyncData<any>(
   { watch: [page, search, status, useAuth().activeId] },
 )
 watch([search, status], () => { page.value = 1 })
+let timer: ReturnType<typeof setInterval>
+onMounted(() => { timer = setInterval(() => { if (!pending.value) void refresh() }, 10000) })
+onUnmounted(() => clearInterval(timer))
 
 function exportCsv() {
   const rows = data.value?.runs || []
