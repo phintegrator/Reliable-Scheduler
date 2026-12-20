@@ -48,20 +48,21 @@ The diagram shows selected fields and principal foreign-key links. The complete 
 
 | Model | Purpose | Relationships and constraints |
 | --- | --- | --- |
-| User | Account and profile | Unique email; owns workspaces and creates keys/invitations |
+| User | Account, profile, verification and notification preferences | Unique email; owns workspaces and creates keys/invitations |
 | Session | Session-token hash and expiry | User FK; unique token |
+| AuthToken | One-time hashed email-verification or password-reset token | User FK; unique tokenHash; type, expiry and usedAt |
 | Workspace | Tenant and plan | Unique slug; owner User FK |
 | Membership | Workspace role assignments | User and Workspace FKs; unique userId/workspaceId pair |
 | Invitation | Invite email, role, token and expiry | Workspace FK, optional inviter; unique token |
 | ApiKey | Key prefix, hash, scopes and revocation | Workspace and creator FKs; unique hashedKey |
 | Project | Grouping of jobs | Workspace FK |
 | Job | Command, schedule, cursor and execution options | Workspace FK, optional Project FK |
-| Run | One run result and execution lease | Job and Workspace FKs; agentKeyId is nullable string, not declared FK |
+| Run | One run result and execution lease | Job and Workspace FKs; unique nullable slotKey for scheduled-slot deduplication; agentKeyId is nullable string, not declared FK; indexes on workspace/createdAt, workspace/scheduledAt and workspace/status/leaseUntil |
 | AlertRule | Event match, target, threshold and enablement | Workspace FK, optional Job FK |
 | WebhookDelivery | Payload, HTTP response code, state and lease | AlertRule FK, optional Run FK; agentKeyId is nullable string |
 | Notification | Per-user alert message and read marker | User FK |
 | AuditLog | Workspace action, target and metadata | Workspace FK, optional User FK |
-| UsageRecord | Monthly run count and compute milliseconds | Unique workspaceId/month pair |
+| UsageRecord | Legacy monthly summary updated on completion; billing and dashboard usage now derive from Run rows created in the UTC month | Unique workspaceId/month pair |
 | Subscription | Plan, seat count and billing period | Unique workspaceId (one per workspace) |
 | Invoice | Plan, amount, status and timestamps | Workspace FK, unique number |
 
@@ -81,8 +82,9 @@ Web model IDs use cuid strings by default. Mirrored local jobs and local run rep
 | stdout, stderr | Retained report output |
 | host | Agent host label or external ingest host |
 | agentKeyId, leaseUntil | Claim ownership and expiry |
+| slotKey | Unique `jobId:scheduledAtIso` for server-materialized schedule slots; null for manual, ingested and local rows |
 
-Web-run retries are aggregated into one Run row. The local Rust journal records individual attempt rows. The web claim transaction uses cursor advancement to avoid repeated schedule materialization; local result upload deduplicates using its deterministic run ID.
+Web-run retries are aggregated into one Run row. The local Rust journal records individual attempt rows. The web claim transaction advances a cursor and inserts server-created slots with a database-unique slotKey, so concurrent claims cannot duplicate scheduled executions. Local result upload deduplicates using its deterministic run ID. Monthly usage for dashboard quotas and billing is derived from `Run.createdAt` within the UTC month; failed usage counts FAILED, TIMEOUT and INTERRUPTED runs in that window.
 
 ### Deletion and retention
 
@@ -92,8 +94,8 @@ The schema has no automatic retention-cleanup process. Plan retention days are d
 
 ## Initialization and migration
 
-Web uses `npm run db:push` from web/. The script loads .env if available, defaults DATABASE_URL to file:./dev.db, creates a missing relative database file when needed, and invokes Prisma db push. The application resolves a relative file URL under web/prisma.
+Web ships a baseline Prisma migration under `web/prisma/migrations/`. For a new or production database use `npm run db:migrate` from web/, which creates a missing relative database file and runs `prisma migrate deploy`. `npm run db:push` remains for existing development databases without migration history. Both scripts load .env if available and default DATABASE_URL to file:./cadence.db; the runtime resolves relative file URLs against the nearby web/prisma directory. Demo fixtures use demo.db independently of the operational database.
 
-This repository currently uses schema push rather than a checked-in Prisma migrations history. Before changing the schema on an existing database, stop writers and back it up. Review Prisma's data-loss prompts. Do not use db:reset for a database containing records you need because it force-resets and seeds.
+Before changing the schema on an existing database, stop writers and back it up. For an existing file that predates the baseline migration, either keep using db:push or baseline the migration history before switching to db:migrate. Do not use db:reset for a database containing records you need because it force-resets and seeds.
 
 See [Operations](operations.md) for backup and restore procedures.

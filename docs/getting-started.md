@@ -53,7 +53,7 @@ From the repository root, open the first terminal:
 powershell -ExecutionPolicy Bypass -File web/scripts/launch.ps1
 ```
 
-The script installs dependencies if absent, applies the Prisma schema and starts the web server on localhost port 3000. Open http://localhost:3000, register or sign in, and create an API key with the Agent execution scope.
+The script installs dependencies if absent, applies the Prisma schema and starts the web server on localhost port 3000. Open http://localhost:3000, register or sign in, and create an API key with the Agent execution scope. Registration requires email verification before accepting invitations; until `SMTP_URL` is configured, the verification, password-reset and invite links are printed to the server console as `[cadence mail:outbox]`. Use the Account/Profile settings to manage the four notification preferences.
 
 On the client machine, open a second terminal as administrator from the repository root:
 

@@ -33,7 +33,11 @@ npm run typecheck
 npm run build
 ```
 
-For development, use npm run dev. For a built server, use node .output/server/index.mjs. npm run db:seed inserts sample fixture data into the configured database. Use a development database. npm run db:reset force-resets the configured database and seeds it.
+Use the Node version required by `web/package.json` (`^22.22.3 || ^24.15.0 || >=26.0.0`). `npm run db:migrate` applies the checked-in Prisma migration for a fresh or production database; `db:push` remains convenient for existing development files.
+
+Run `node --import tsx scripts/schedule-builder-smoke.mjs` from `web/` to check five-field builder conversion, calendar modifiers, day-field logic, timezones and invalid input. With an isolated web server running on port 3189, run `node scripts/schedule-validation-smoke.mjs` to check that invalid create and update requests are rejected and the persisted schedule stays intact.
+
+For development, use npm run dev. For a built server, use node .output/server/index.mjs. The ordinary database is initialized without sample data. npm run db:seed replaces the fixtures in prisma/demo.db, and npm run db:reset recreates that demo database. To view those fixtures, explicitly launch the web server with DATABASE_URL=file:./demo.db. The configured operational database is not used by either demo command.
 
 Nuxt file-based routing maps `server/api/jobs/index.post.ts` to POST /api/jobs and `server/api/jobs/[id].get.ts` to GET /api/jobs/:id. UI calls use app/composables/useApi.ts and workspace context. Server data operations use the shared Prisma client in server/utils/db.ts.
 
@@ -50,6 +54,7 @@ On a Windows machine using LLVM-MinGW UCRT instead of the default MSVC toolchain
 
 ```powershell
 cargo +stable-x86_64-pc-windows-gnullvm build --release --locked
+cargo +stable-x86_64-pc-windows-gnullvm test --locked
 ```
 
 The executable is in agent/target/release. Cargo.lock pins dependencies. The worker uses reqwest with native TLS, Tokio, serde, rusqlite, fs2 and tempfile, plus native Windows service and job-object APIs. Run `cargo test --locked` for local scheduling, retry persistence, interruption recovery, graceful stop and real offline worker restart tests. From agent/, run `node scripts/restart-smoke.mjs` after building the release to verify persistence and replay of a completed remote report across an abrupt agent restart, plus termination of an active Windows child process tree. See [Client configuration](client-configuration.md) for the elevated SCM installation and reboot verification procedure.
@@ -82,6 +87,7 @@ Start with an isolated database. First build the Rust release as above. In one t
 
 ```powershell
 $env:DATABASE_URL = 'file:./agent-smoke.db'
+$env:ALLOW_PRIVATE_WEBHOOKS = '1'
 npm run db:push
 npm run dev -- --host 127.0.0.1 --port 3189
 ```
@@ -94,7 +100,27 @@ node scripts/agent-smoke.mjs ../agent/target/release/reliable-scheduler-agent.ex
 
 The smoke test registers a workspace on the selected server, creates a key, creates manual test jobs and one cron job, and starts the actual agent executable. It also starts a local HTTP receiver for a failure alert. It waits for the queued runs to finish and verifies success output, failure exit code 7, two attempts for the retry case, timeout, a 204 webhook response with the correct run ID and no leaked agent header, and a scheduled execution containing the expected output. The script terminates the worker and closes the receiver when finished. Test workspace records remain in the isolated database.
 
-The default URI is http://127.0.0.1:3189; set CADENCE_URL to select another test server. The executable path is optional and defaults to the Windows debug artifact. Run the smoke only on an isolated development server because it creates real records and invokes commands.
+The default URI is http://127.0.0.1:3189; set CADENCE_URL to select another test server. The executable path is optional and defaults to the Windows debug artifact. Run the smoke only on an isolated development server because it creates real records and invokes commands. The local HTTP alert receiver requires `ALLOW_PRIVATE_WEBHOOKS=1` on the server and the agent; the agent smoke script sets it for the spawned agent, and the server terminal above sets it for Cadence. Never enable that flag on an untrusted deployment.
+
+### Local reporting outage and acknowledgement replay
+
+Using the same isolated server and a Windows build of the Rust agent, run from `web/` with Node 22.5 or newer (Node 24 recommended because the smoke uses the built-in SQLite API):
+
+```powershell
+node scripts/local-report-smoke.mjs ../agent/target/release/reliable-scheduler-agent.exe
+```
+
+The smoke creates a temporary local journal, saves a real one-time job through standalone IPC, switches to a configured connected worker and simulates an unavailable control plane through an HTTP proxy. It checks that local execution succeeds before networking is restored. The proxy then drops the first acknowledgement after the real Cadence server commits. The worker is restarted and must replay the same result, mark the journal acknowledgement, preserve one mirrored run and avoid duplicate usage. The test also verifies that mirrored jobs cannot be edited or triggered from the web API. It revokes its test key and removes its temporary journal on completion.
+
+### Real Windows service installation and crash recovery
+
+This smoke requires a fresh disposable Windows execution host without an existing ReliableSchedulerAgent service or its ProgramData installation directory. It installs the actual service and leaves it running with a disabled test job and its history available for inspection. Run only in administrator PowerShell after building the package, from the repository root:
+
+```powershell
+.\agent\scripts\service-smoke.ps1 -Package (Resolve-Path agent/dist/ReliableSchedulerClient).Path -Log (Join-Path (Get-Location) 'agent/target/service-smoke.log')
+```
+
+The script checks service startup and administrator IPC, executes a harmless command as LocalService, inspects the captured attempt output, verifies graceful restart and durable history, then terminates the verified service process while no jobs are active. SCM must restart the worker with a new process ID. The test checks delayed automatic startup configuration and opens the native client. It does not restart Windows. Verify real boot startup separately when the host can be rebooted.
 
 ## Diagram maintenance
 

@@ -30,7 +30,7 @@ powershell -ExecutionPolicy Bypass -File agent/scripts/install.ps1 -LocalOnly
 powershell -ExecutionPolicy Bypass -File web/scripts/launch.ps1
 ```
 
-Open http://localhost:3000, sign in or register, and create an **Agent execution** API key under API keys.
+Open http://localhost:3000, sign in or register, and create an **Agent execution** API key under API keys. Registration sends an email-verification link; without `SMTP_URL` configured, the link is printed to the server console as `[cadence mail:outbox]`. Verification is required before accepting workspace invitations. The WinForms desktop client includes the redesigned Fluent-style dashboard, searchable job list, keyboard shortcuts, copyable run details and hardened Cadence setup dialog.
 
 **Rust agent**
 

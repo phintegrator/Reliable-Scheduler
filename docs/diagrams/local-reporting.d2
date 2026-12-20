@@ -12,14 +12,16 @@ vars: {
 direction: down
 run: "Local terminal run\nOriginal UUID + result" {class: storage}
 bind: "Reporter checks workspace\nPersist target and pending ack" {class: transaction}
+inventory: "Sync current job inventory\nNames, state and schedules" {class: worker}
 send: "Select up to 20 pending\nHTTPS POST local-report" {class: worker}
 api: "Cadence authenticates\nWorkspace + client + run" {class: worker}
-commit: "New identity\nAtomic run + usage + alerts\nMirror disabled job" {class: transaction}
+commit: "New identity\nAtomic run + usage + alerts\nLink mirrored client job" {class: transaction}
 ack: "Accepted + matching\noriginal run UUID" {class: success}
 confirmed: "Local journal\nMark acknowledged" {class: storage}
 wait: "Keep local result pending\nTry again in next round" {class: failure}
 run -> bind: {class: flow}
-bind -> send: {class: flow}
+bind -> inventory: {class: flow}
+inventory -> send: {class: flow}
 send -> api: {class: flow}
 api -> commit: {class: flow}
 api -> ack: Replay

@@ -11,7 +11,7 @@ Cadence exposes JSON endpoints under /api. The default local base URL is http://
 | Ingest client | x-api-key header | runs:write (or legacy wildcard) |
 | Public health client | None | GET /api/health |
 
-For session routes, send x-workspace-id to select a workspace. The backend also accepts the cadence_workspace cookie, then defaults to the first membership if neither is supplied. An inaccessible selected workspace returns 403. Workspace-specific routes use this resolved workspace in their handlers, including routes that contain a workspace ID segment. Set the header to the same workspace as the route.
+For session routes, send x-workspace-id to select a workspace. The backend also accepts the cadence_workspace cookie, then defaults to the first membership if neither is supplied. An inaccessible selected workspace returns 403. Workspace-specific routes validate that the `:id` path segment matches the resolved workspace and return 404 otherwise; set the header to the same workspace as the route. Auth, ingest, and agent routes are rate-limited in memory and return 429 with `Retry-After` when exceeded.
 
 Keys are generated with a cd_live_ prefix. The creation response contains the clear secret once. Store it outside source control. Dashboard GET routes require a session cookie even if a key was created with the jobs:read scope string.
 
@@ -34,13 +34,17 @@ Paths use :id and :token for path parameters. Body fields are JSON. List endpoin
 
 | Method and path | Body / parameters | Result |
 | --- | --- | --- |
-| POST /api/auth/register | name, email, password, optional workspaceName | Creates account, owner workspace, membership, free subscription and session |
-| POST /api/auth/login | email, password | Creates session and returns user ID, name, email and workspace ID |
-| GET /api/auth/me | Session cookie | User summary and workspaces, or user: null |
+| POST /api/auth/register | name, email, password, optional workspaceName | Creates unverified account, owner workspace, membership, free subscription and session; emails a verification link (logged when SMTP is not configured) |
+| POST /api/auth/login | email, password, optional remember (default true) | Creates a 30-day session or a 12-hour browser-session cookie when remember is false |
+| GET /api/auth/me | Session cookie | User summary (verification and notification preferences) and workspaces including descriptions, or user: null |
 | POST /api/auth/logout | Session cookie | Clears session |
-| PATCH /api/profile | name, bio, avatarColor, emailNotifications (all optional) | Updated profile, signed-in user |
+| POST /api/auth/verify-email | token | Marks the account email verified; one-time 24-hour token |
+| POST /api/auth/resend-verification | Session cookie | Issues and emails another verification token (rate-limited) |
+| POST /api/auth/forgot-password | email | Always returns a generic success response; emails a one-hour reset link when the account exists |
+| POST /api/auth/reset-password | token, password | Sets a new password, marks email verified, consumes the token and revokes all sessions |
+| PATCH /api/profile | name, bio, avatarColor, emailNotifications, digestNotifications, weeklyNotifications, quotaNotifications (all optional) | Updated profile, signed-in user |
 
-Registration requires a name of at least two characters, a valid email and password of at least eight characters.
+Registration requires a name of at least two characters, a valid email and password of at least eight characters. Verification emails and password-reset links are delivered through `SMTP_URL`; without SMTP they are written to the server outbox log. Unverified accounts cannot accept invitations until they verify their email.
 
 ### Workspaces and membership
 
@@ -52,9 +56,10 @@ Registration requires a name of at least two characters, a valid email and passw
 | GET /api/workspaces/:id/members | member:read | Workspace memberships with selected user profile fields |
 | PATCH /api/workspaces/:id/members | member:update | userId, role; changes non-owner role |
 | DELETE /api/workspaces/:id/members/:userId | member:delete | Removes member; owner and self-removal rejected |
-| GET /api/workspaces/:id/invites | member:read | Invitation records |
-| POST /api/workspaces/:id/invites | member:update, owner/admin | email, role; returns invitation with URL |
-| POST /api/invitations/:token | User | Accepts valid unused invitation for the user's email |
+| GET /api/workspaces/:id/invites | member:read | Invitation metadata (email, role, status and expiry; raw tokens omitted) |
+| POST /api/workspaces/:id/invites | member:update, owner/admin | email, role; enforces plan seats (including pending invites), emails invitation, returns metadata and one-time URL |
+| DELETE /api/workspaces/:id/invites/:inviteId | member:update, owner/admin | Revokes a pending invitation |
+| POST /api/invitations/:token | Verified user | Accepts an unused invitation for the user's verified email; existing memberships keep their current role |
 
 Invitation links expire after seven days. Delivery is by the returned link. There is no email-sending provider in this route.
 
@@ -116,7 +121,7 @@ Health checks execute a database SELECT 1. They do not verify a connected execut
 | PATCH /api/notifications/:id | User | read (defaults to true); own notification |
 | POST /api/notifications/read-all | User | Marks own notifications read |
 
-Supported creation types are RUN_FAILED and JOB_TIMEOUT. Channels are WEBHOOK and SLACK. Email requires a provider. Threshold ranges from 1 to 1000.
+Supported creation types are RUN_FAILED and JOB_TIMEOUT. RUN_FAILED matches FAILED, TIMEOUT and INTERRUPTED outcomes; JOB_TIMEOUT matches TIMEOUT. Channels are WEBHOOK and SLACK; email returns 503 until a provider is integrated. Threshold ranges from 1 to 1000 and counts consecutive terminal runs whose statuses belong to the rule's failure set; SUCCESS and SKIPPED reset the sequence. Webhook targets must use HTTPS and resolve to public addresses unless `ALLOW_PRIVATE_WEBHOOKS=1` is set for local development. Slack targets must be `https://hooks.slack.com`. Disabling a rule or changing its target/channel marks its pending deliveries FAILED.
 
 Example webhook rule:
 
@@ -151,7 +156,8 @@ Each endpoint requires x-api-key with the agent:execute scope. Claims are state-
 
 | Method and path | Request | Response |
 | --- | --- | --- |
-| GET /api/agent/status | No body | Workspace ID, key ID, name and execution scope; claims no work |
+| GET /api/agent/status | No body | Workspace ID and name, key ID, key name and execution scope; claims no work |
+| POST /api/agent/local-jobs | clientId, host, jobs (id, name, enabled, schedule) | { accepted: true }; refreshes local inventory and agent contact |
 | POST /api/agent/claim | No body | { run: null } or run with job configuration |
 | POST /api/agent/complete | Final result described below | { status: "SUCCESS" } etc. |
 | POST /api/agent/local-report | clientId, host, run (terminal local record) | { accepted: true, runId: original local run UUID } |
@@ -234,8 +240,12 @@ Example batch:
 }
 ```
 
-A typical result has accepted, rejected, ids and workspaceId. Invalid job references or statuses are rejected item-by-item; database/type errors may fail the whole HTTP request after earlier items have been written. Repeated ingest payloads create additional records.
+A typical result has accepted, rejected, ids and workspaceId. Every item is validated before any write: status, trigger, timestamps, integer ranges, and string types are checked; missing job references and invalid items are returned in rejected. Accepted items and their jobs, alerts, notifications and usage write are committed in a single transaction, so an unexpected database error leaves no partial batch. Unknown job names are trimmed, limited to 200 characters and mirrored as disabled ingest-managed jobs; lookup by name is deterministic (oldest first). Repeated ingest payloads create additional records and have no deduplication key.
 
 ## Error conventions
 
-The API uses Nitro/H3 createError status codes and status messages. Common codes include 400 (invalid input), 401 (missing/invalid session or ingest key), 402 (plan limit in a creation route), 403 (permission or agent key rejected), 404 (resource absent), 409 (duplicate or consumed invitation), 410 (expired invitation), and 503 (unconfigured provider). Validate the HTTP response before interpreting the JSON payload.
+The API uses Nitro/H3 createError status codes and status messages. Common codes include 400 (invalid input), 401 (missing/invalid session or ingest key), 402 (plan limit such as seats, projects or alert rules), 403 (permission, unverified email or agent key rejected), 404 (resource absent or workspace path mismatch), 409 (duplicate or consumed invitation), 410 (expired invitation), 429 (rate limit; see `Retry-After`), and 503 (unconfigured provider or plan change). Validate the HTTP response before interpreting the JSON payload.
+
+## Usage and reporting definitions
+
+Monthly run usage, the dashboard quota, and billing all derive from the same source: `Run` rows whose `createdAt` falls inside the current UTC calendar month. `runsThisMonth`, `quota`, and billing `usage.runs` therefore match. Failed usage counts FAILED, TIMEOUT and INTERRUPTED runs in the same window. The 14-day dashboard series is grouped in SQL by UTC day using `scheduledAt`, and average duration excludes rows without a duration. Dashboard reads never depend on the legacy `UsageRecord` table.

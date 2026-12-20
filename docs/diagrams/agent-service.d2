@@ -21,6 +21,7 @@ installed: "Installed mode · LocalService" {
   installer -> scm: Register
   scm -> service: Start / restart
   client -> service: Admin pipe
+  client -> state: Verified connection setup
   service -> state: Persist
 }
 standalone: "Standalone mode · current user" {

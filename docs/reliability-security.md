@@ -23,7 +23,7 @@ Both scheduling paths journal available results and attempt to prevent duplicate
 
 The Rust local worker restores its persisted pause state during startup. Manual runs and previously queued retries may still execute while schedules are paused.
 
-The local worker records a heartbeat approximately once per second; `ping` rejects a stale heartbeat of six seconds or more. Connected workers additionally record local reporting status. The web worker's claim lease is fixed and expiry is checked during later claim requests. Lease expiry records a run as Interrupted without establishing that its original process stopped. Web leases are unrenewed and remote cancellation and server-side agent heartbeats are unimplemented. Configured workers preserve remote results that have reached the pending-report file; outcomes lost before persistence remain uncertain.
+The local worker records a heartbeat approximately once per second; `ping` rejects a stale heartbeat of six seconds or more. Connected workers additionally record local reporting status. The web worker's claim lease is fixed and expiry is checked during later claim requests. Lease expiry records a run as Interrupted with at least one attempt, notifies members and evaluates alerts without establishing that its original process stopped. Web leases are unrenewed and remote cancellation and server-side agent heartbeats are unimplemented. Configured workers preserve remote results that have reached the pending-report file; outcomes lost before persistence remain uncertain. A failed local run-finalization task is logged and retried with short backoff instead of terminating the worker; a run that still cannot be finalized remains for restart recovery.
 
 ## Interruption recovery
 
@@ -39,12 +39,14 @@ After restart, the Rust worker marks unfinished Running attempts and their paren
 | --- | --- |
 | Desktop named pipe | Rust pipe rejects remote connections and grants access to administrators, SYSTEM and the dedicated service SID; standalone mode grants the current pipe owner access |
 | Desktop command execution | Installed Rust service runs as LocalService with a dedicated service SID; standalone mode runs as the launching account |
-| Cadence account sessions | Passwords are salted and derived with scrypt; random session tokens are stored as SHA-256 hashes with 30-day expiry |
+| Cadence account sessions | Passwords are salted and derived with asynchronous scrypt; random session tokens are stored as SHA-256 hashes with 30-day expiry, or 12-hour expiry and browser-session cookie when "Keep me signed in" is off |
+| Account recovery | Email verification and password reset use single-use hashed tokens (24-hour verify, 1-hour reset); reset revokes all sessions; unverified accounts cannot accept invitations; SMTP delivery falls back to a server outbox log |
+| Abuse controls | Login, registration, password reset, verification resend, ingest and agent routes apply in-memory rate limits with 429 responses; expired sessions are cleaned on login |
 | Cadence cookie | HttpOnly, SameSite=Lax, Secure when request URL is HTTPS, path / |
-| Workspace scope | Membership resolved for selected workspace; permissions from shared role map |
-| Agent and ingest | x-api-key validated against hashed key, scope and revocation |
-| Secret handling | API keys displayed at creation; list omits hashedKey; agent removes execution key from direct job child environment |
-| Network alerts | The worker sends payload to configured receiver without the Cadence key |
+| Workspace scope | Membership resolved for selected workspace; permissions from shared role map; workspace path IDs must match the resolved workspace; owner role cannot be changed; seats are enforced at invite creation and acceptance |
+| Agent and ingest | x-api-key validated against hashed key, scope and revocation; ingest pre-validates every item and commits accepted runs atomically |
+| Secret handling | API keys displayed at creation; list omits hashedKey; profile responses omit password hashes and invite lists omit raw tokens; agent removes execution key from direct job child environment |
+| Network alerts | Webhook targets require HTTPS and public IP resolution by default (server and agent), with `ALLOW_PRIVATE_WEBHOOKS=1` only for local testing; the worker sends payloads without the Cadence key |
 
 ## Operational security considerations
 
@@ -54,7 +56,7 @@ Workspace roles that can create or update jobs can configure commands that will 
 
 The application currently uses a locally configured SQLite database and has no documented encryption-at-rest requirement. Protect its directory and backups because commands, logs, invitation tokens, targets, user information, and credential hashes may be present. Treat webhook URLs as credentials when the receiver embeds a secret in the URL.
 
-Use HTTPS for remote Cadence traffic. The HTTP receiver configuration is reachable from the agent's own network, and there is no general webhook network allowlist. Keep agent hosts within the intended trust boundary.
+Use HTTPS for remote Cadence traffic. Alert webhook targets require HTTPS and public addresses by default, and the agent resolves and re-checks the target before sending; `ALLOW_PRIVATE_WEBHOOKS=1` disables those checks for local testing only. The HTTP receiver configuration is still reachable from an agent host when a workspace member explicitly configures a public target, so keep alert-creation permissions and agent hosts within the intended trust boundary. Configure `SMTP_URL` with TLS for remote mail and set `NUXT_PUBLIC_APP_URL` so verification and reset links use the canonical origin.
 
 ## Known boundaries and maintenance
 
@@ -63,9 +65,9 @@ Use HTTPS for remote Cadence traffic. The HTTP receiver configuration is reachab
 - The Windows agent has a native service installer, local heartbeat and durable pending-result stores. Web worker affinity, renewable leases, server-side agent heartbeats and remote cancellation remain unimplemented.
 - The web run log retains only the final attempt; temp files may consume disk while commands run.
 - Webhook delivery does not implement signing or automatic retransmission of failed sends.
-- Email, billing payment processing, scheduled retention cleanup, universal quota enforcement and silent-job/usage-warning alerts are incomplete.
+- Transactional email (verification, password reset, invitations) works through `SMTP_URL` or a local outbox log; alert email delivery, billing payment processing, scheduled retention cleanup, universal run-quota enforcement and silent-job/usage-warning alerts are still incomplete.
 - Health reports API and database availability; it does not establish agent health.
-- The profile update endpoint currently returns the full updated user record, and audit/invite read routes apply broad membership access as defined by their handlers. Review response-field exposure and authorization before an untrusted multi-tenant deployment.
+- Team queries expose member emails to roles with `member:read`, which is required for member management; audit and invitation metadata follow the same membership policy. Profile updates and invitation lists omit credential fields.
 - The repository does not include a comprehensive security audit, a distributed execution proof, deployment TLS setup, or real power-loss validation. The included tests cover specific failure cases documented in [Development and testing](development.md).
 
 ## Evidence and validation scope
@@ -77,8 +79,9 @@ Use HTTPS for remote Cadence traffic. The HTTP receiver configuration is reachab
 | C#–Rust smoke test | Actual named-pipe client, Windows command execution, stdout, failure and retry details, event notifications, pause, restart, deletion, optional read-only legacy import |
 | Remote agent restart smoke | Pending remote result replay and Windows process-tree containment against an isolated mock API |
 | Web agent smoke | Real web claims, command execution, cron, timeout, retries and webhook delivery against an isolated database and receiver |
-| End-to-end connected local reporting | Implemented protocol and type-checked web route; isolated outage/reconnect and duplicate-delivery integration validation is still required |
-| Installed service reboot and forced power loss | Installer and process recovery mechanisms are implemented; boot recovery and power-loss scenarios require verification on an elevated test host |
+| End-to-end connected local reporting | Real configured worker executes a scheduled job during a simulated HTTP outage, survives a deliberately lost acknowledgement and worker restart, replays the result, and creates one mirrored run without duplicate usage |
+| Installed Windows service | Real SCM installation, LocalService process execution, administrator IPC, captured output, graceful restart and automatic process crash recovery verified on a Windows test host. Delayed automatic startup registration and denial of non-elevated IPC were checked |
+| Windows boot and forced power loss | Actual reboot and power-loss scenarios remain to be verified on an installed test host |
 
 The protocol and persistence code relevant here is located in:
 

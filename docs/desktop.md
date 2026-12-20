@@ -4,6 +4,17 @@ The native WinForms client is built with .NET 10 and controls the Rust schedulin
 
 ![Desktop scheduling flow](diagrams/desktop-run.svg)
 
+## Client interface and shortcuts
+
+The WinForms tray application uses a shared Fluent-inspired visual theme: a neutral page background, rounded white cards, flat primary/outline/danger buttons, consistent Segoe UI typography, status pills, modernized data grids with alternate rows, and high-DPI scaling.
+
+- The dashboard shows four metric tiles (jobs, active runs, needs review, next run), groups job actions, and provides live search plus All/Enabled/Needs attention/Disabled filters. Empty states explain whether the scheduler is offline, has no jobs, or has no filter matches.
+- Action confirmations appear as inline notices in the footer instead of modal success dialogs. Destructive delete still asks for confirmation. Error conditions remain modal or inline in the relevant dialog.
+- Keyboard shortcuts on the dashboard: `F5` refresh, `Ctrl+N` add job, `Ctrl+E` edit selected, `Ctrl+R` run selected now, `Ctrl+H` open history, `Ctrl+F` focus the filter box, `Esc` clear/leave the filter, and `Enter` on the grid edits the selected job. Run history supports `Enter`/double-click for details and `F5` to refresh.
+- The job editor shows live validation guidance next to the Save/Cancel footer and styles each section as a flat card group. The Cadence setup dialog includes a Show key toggle, input placeholders, explicit status states, a Close button, and a confirmation warning when a non-loopback URL uses unencrypted HTTP.
+- Run details show a status-coloured header, attempt summary, read-only monospace log card with a Copy logs action, and an accessible Close button.
+- The tray context menu labels Start/Stop according to standalone worker versus Windows service mode, prevents overlapping status polls, and truncates status text safely. SQLite busy or disk failures while finalizing a run are logged and retried without killing the scheduler loop.
+
 ## Schedule model
 
 | Schedule | IPC discriminator | Fields | Behavior |
@@ -48,7 +59,7 @@ RunOnce materializes the stored due slot once and advances directly to the next 
 
 The Rust process launcher runs the configured executable and arguments, captures stdout and stderr, and applies process-tree containment and a timeout. Exit 0 is Success; nonzero exit or process launch error is Failed. Each attempt is recorded separately, and retry delays are persisted in the journal before waiting.
 
-The worker records available stdout and stderr at attempt completion, with each stream limited to 20,000 bytes. The WinForms run history refreshes every two seconds and exposes recorded attempt output, timestamps and exit code via double-click. The tray menu opens diagnostic logs from the Rust service or standalone state directory.
+The worker records available stdout and stderr at attempt completion, with each stream limited to 20,000 bytes. The WinForms run history refreshes every two seconds and exposes recorded attempt output, timestamps and exit code via Enter or double-click in a copyable detail dialog. The tray menu opens diagnostic logs from the Rust service or standalone state directory.
 
 The service attempts a Windows execution-state request while jobs are active. It does not wake a sleeping host to run a job at the scheduled instant.
 

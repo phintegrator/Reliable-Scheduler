@@ -34,4 +34,4 @@ central: "Cadence control plane" {
   browser -> api: Session {class: flow}
   api -> database: Persist {class: flow}
 }
-desktop.worker -> central.api: "HTTPS (optional)" {class: flow}
+desktop.worker -> central.api: "HTTPS · inventory, claims, results" {class: flow}

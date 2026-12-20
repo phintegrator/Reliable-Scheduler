@@ -20,6 +20,8 @@ Open Reliable Scheduler Client from the Start menu, or run the packaged Reliable
 2. Open the intended workspace, go to API keys, and create a key with the **Agent execution** scope. Name it after the host so its last-used time is useful.
 3. Copy the one-time secret. The service installer prompts for the key without displaying it.
 
+For an already installed local-only service, open the native client and select **Cadence setup**. Enter the dashboard URL and paste the execution key. The dialog displays credential verification, workspace approval, service restart and reporting confirmation. A success or pending message follows the restart. The local database is retained; current job inventory and previously unbound completed runs are uploaded to the selected workspace. Cadence confirms inventory only after the server commits the upload and displays the host, count and last confirmed time on the API keys page.
+
 For a different machine, use a dashboard URL that is reachable from that machine. localhost refers to the client itself. Deploy remote connections over HTTPS.
 
 The authenticated GET /api/agent/status endpoint verifies the workspace and execution scope without claiming a job.
@@ -114,7 +116,7 @@ Perform the following on a disposable test client with a dedicated workspace key
 | Disconnect client from control plane briefly | Local schedules continue and terminal local results remain in SQLite. Remote claims retry. A completed web-claimed result stays on disk until acknowledgment |
 | Restore networking | Pending web completion is submitted before further web claims; the local reporting loop uploads pending local results independently |
 
-Check the Windows service state, process ID, local heartbeat, diagnostics and job history after each case. In connected mode inspect the reporting counter and key's Last used timestamp. The repository includes a process-restart/outbox smoke test, Windows process-tree containment test, Rust local restart tests, and a C#–Rust client smoke test. Actual Windows boot and SCM recovery checks remain operator validation steps on an installed disposable client.
+Check the Windows service state, process ID, local heartbeat, diagnostics and job history after each case. In connected mode inspect the reporting counter and key's Last used timestamp. The repository includes a process-restart/outbox smoke test, Windows process-tree containment test, Rust local restart tests, a C#–Rust client smoke test, an outage/replay reporting test, and an elevated installation smoke test. Real SCM installation, graceful restart and forced worker crash recovery have been exercised on a Windows test host. An actual Windows boot and power-loss check remain operator validation steps. See [development and testing](development.md) for commands and safe test-host requirements.
 
 ## 6. Change settings, maintain or uninstall
 
@@ -136,4 +138,4 @@ The uninstaller leaves configuration, executable, result state and logs in Progr
 
 ## Scheduling during outages
 
-Local jobs are fully defined and scheduled in the Rust journal, so they execute without a Cadence connection. Connected installations upload terminal local results when the reporting endpoint becomes reachable. Web-managed jobs use Cadence's schedule cursor and claim queue, and require a connected worker for new claims. On reconnect, the server applies the web job's catch-up policy. See [local reporting](web-agent.md#local-job-monitoring-in-cadence) for target binding and acknowledgement behavior.
+Local jobs are fully defined and scheduled in the Rust journal, so they execute without a Cadence connection. Connected installations upload terminal local results when the reporting endpoint becomes reachable. When the configured URL or workspace changes, unacknowledged outbox results are rebound automatically to the new target; acknowledged results are not re-sent. Web-managed jobs use Cadence's schedule cursor and claim queue, and require a connected worker for new claims. On reconnect, the server applies the web job's catch-up policy. See [local reporting](web-agent.md#local-job-monitoring-in-cadence) for acknowledgement behavior.

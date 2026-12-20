@@ -43,7 +43,7 @@ An installed connected service runs three concurrent tasks: local scheduling, we
 
 ![Local reporting flow](diagrams/local-reporting.svg)
 
-Cadence receives terminal local run records, creates a disabled monitoring job for each local job identity and records its result. The WinForms client remains the editing and dispatch interface for those local definitions. Result records are bound to the configured URL and workspace before submission. The server deduplicates a replay using a workspace, client and run identifier. A local acknowledgement is written only after the server confirms the same run ID.
+Cadence receives the current local job inventory and terminal run records. Inventory mirrors include job names, enabled state and schedule descriptions. The WinForms client remains the editing and dispatch interface for those local definitions. Result records are bound to the configured URL and workspace before submission. The server deduplicates a replay using a workspace, client and run identifier. A local acknowledgement is written only after the server confirms the same run ID.
 
 ## Web runtime
 
@@ -63,6 +63,6 @@ A claim transaction updates expired leases, discovers due cron slots, advances t
 | External scheduler to ingest | HTTP(S), JSON and x-api-key | Workspace ingest key |
 | Agent to external alert target | HTTP(S) POST | Configured receiver URL |
 
-Service data is under ProgramData; standalone data is under the current user LocalAppData. The Rust local SQLite journal is the authoritative source for desktop jobs and attempts, including local reporting acknowledgements. Web data follows DATABASE_URL, with a default of web/prisma/dev.db. The configured agent persists a web-claimed run's final result in `pending-run.json` and replays it on restart. Temporary files hold command output. A crash before a remote result is persisted can strand a leased run until a later claim expires it. The Windows service host manages startup and recovery independently of a user session.
+Service data is under ProgramData; standalone data is under the current user LocalAppData. The Rust local SQLite journal is the authoritative source for desktop jobs and attempts, including local reporting acknowledgements. Web data follows DATABASE_URL, with a default of web/prisma/cadence.db. The configured agent persists a web-claimed run's final result in `pending-run.json` and replays it on restart. Temporary files hold command output. A crash before a remote result is persisted can strand a leased run until a later claim expires it. The Windows service host manages startup and recovery independently of a user session.
 
 See [Data model](data-model.md) for records and [Reliability and security](reliability-security.md) for guarantees and boundaries.

@@ -4,7 +4,7 @@ The supported Windows client combines the C# WinForms interface and the Rust exe
 
 From the repository root, launch with `agent/Launch.cmd` or `desktop/Launch.cmd`. For automatic service startup after reboot, use `desktop/Install.cmd` or the Rust installer in administrator PowerShell with `-LocalOnly`. To produce the self-contained Windows package, run `agent/scripts/package.ps1`. The package contains `ReliableScheduler.Tray.exe` and `reliable-scheduler-agent.exe` under `agent/dist/ReliableSchedulerClient`.
 
-The dashboard refreshes every two seconds. Run now opens live-updating history and double-clicking history opens captured attempt details. The tray menu provides worker start/stop, pause/resume, diagnostics and legacy import. The worker remains running when the UI closes.
+The dashboard uses a modern Fluent-style theme with rounded card metric tiles, live search and state filters, inline action notices, keyboard shortcuts (F5 refresh, Ctrl+N add, Ctrl+E edit, Ctrl+R run, Ctrl+H history, Ctrl+F filter, Enter edit), and flat themed dialogs. Run now opens live-updating history; Enter or double-click opens copyable attempt details. Cadence setup provides a Show key toggle and warns before sending the agent key over non-loopback HTTP. The tray menu provides adaptive worker/service start/stop, pause/resume, diagnostics and legacy import, prevents overlapping status polls, and the worker remains running when the UI closes.
 
 Run the cross-language smoke test from the repository root after building the agent:
 
