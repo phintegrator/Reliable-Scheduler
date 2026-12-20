@@ -1,11 +1,4 @@
 import tailwindcss from '@tailwindcss/vite'
-import { resolve } from 'node:path'
-
-const configuredUrl = process.env.DATABASE_URL || ''
-const isRelativeFile = configuredUrl.startsWith('file:./') || configuredUrl.startsWith('file:.\\')
-const databaseUrl = configuredUrl && !isRelativeFile
-  ? configuredUrl
-  : `file:${resolve(process.cwd(), 'prisma', isRelativeFile ? configuredUrl.slice(5) : 'dev.db').replace(/\\/g, '/')}`
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-01-01',
@@ -17,11 +10,14 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
-    databaseUrl,
+    databaseUrl: process.env.DATABASE_URL || 'file:./cadence.db',
     sessionSecret: process.env.SESSION_SECRET || 'cadence-dev-secret-change-me',
+    smtpUrl: process.env.SMTP_URL || '',
+    mailFrom: process.env.MAIL_FROM || 'Cadence <no-reply@cadence.local>',
     public: {
       appName: 'Cadence',
       appTagline: 'Mission control for scheduled automation',
+      appUrl: process.env.NUXT_PUBLIC_APP_URL || '',
     },
   },
 

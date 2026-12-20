@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 import { randomBytes, scryptSync, createHash } from 'node:crypto'
 
-process.env.DATABASE_URL ||= 'file:./dev.db'
+process.env.DATABASE_URL = 'file:./demo.db'
 const db = new PrismaClient()
 
 function hashPassword(password: string) {
@@ -37,17 +37,17 @@ async function main() {
   const demo = await db.user.create({
     data: {
       email: 'demo@cadence.dev', name: 'Demo Operator', passwordHash: hashPassword('password123'),
-      avatarColor: '#570df8', bio: 'Keeping the lights on, one schedule at a time.',
+      emailVerifiedAt: new Date(), avatarColor: '#570df8', bio: 'Keeping the lights on, one schedule at a time.',
     },
   })
   const ada = await db.user.create({
     data: {
       email: 'ada@cadence.dev', name: 'Ada Lovelace', passwordHash: hashPassword('password123'),
-      avatarColor: '#f000b8', bio: 'Automation engineer.', emailNotifications: false,
+      emailVerifiedAt: new Date(), avatarColor: '#f000b8', bio: 'Automation engineer.', emailNotifications: false,
     },
   })
   const grace = await db.user.create({
-    data: { email: 'grace@cadence.dev', name: 'Grace Hopper', passwordHash: hashPassword('password123'), avatarColor: '#37cdbe' },
+    data: { email: 'grace@cadence.dev', name: 'Grace Hopper', passwordHash: hashPassword('password123'), emailVerifiedAt: new Date(), avatarColor: '#37cdbe' },
   })
 
   const ws = await db.workspace.create({

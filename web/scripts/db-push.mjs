@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 if (existsSync('.env')) process.loadEnvFile('.env')
-process.env.DATABASE_URL ||= 'file:./dev.db'
+process.env.DATABASE_URL ||= 'file:./cadence.db'
 
 // The Windows Prisma schema engine can fail to create a missing SQLite file.
 const url = process.env.DATABASE_URL

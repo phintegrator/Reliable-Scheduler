@@ -11,21 +11,23 @@
     "preview": "nuxi preview",
     "postinstall": "prisma generate",
     "db:push": "node scripts/db-push.mjs",
-    "db:seed": "tsx prisma/seed.ts",
-    "db:reset": "node scripts/db-push.mjs --force-reset && tsx prisma/seed.ts",
+    "db:migrate": "node scripts/db-migrate.mjs",
+    "db:seed": "node scripts/demo-db.mjs",
+    "db:reset": "node scripts/demo-db.mjs --reset",
     "typecheck": "nuxi typecheck"
   },
   "dependencies": {
     "@fontsource/poppins": "^5.3.1",
     "@lucide/vue": "^1.91.0",
     "@prisma/client": "^6.19.3",
-    "bcryptjs": "^3.0.3",
     "croner": "^11.1.0",
     "daisyui": "^5.8.3",
+    "nodemailer": "^10.6.8",
     "nuxt": "^4.7.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/nodemailer": "^8.0.2",
     "prisma": "^6.19.3",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.20.6",
@@ -33,6 +35,6 @@
     "vue-tsc": "^3.4.1"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   }
 }

@@ -12,22 +12,40 @@ datasource db {
 }
 
 model User {
-  id              String        @id @default(cuid())
-  email           String        @unique
-  name            String
-  passwordHash    String
-  avatarColor     String        @default("#570df8")
-  bio             String?
-  emailNotifications Boolean    @default(true)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-  sessions        Session[]
-  memberships     Membership[]
-  ownedWorkspaces Workspace[]   @relation("WorkspaceOwner")
-  createdKeys     ApiKey[]
-  notifications   Notification[]
-  auditLogs       AuditLog[]
-  sentInvites     Invitation[]  @relation("InvitedBy")
+  id                  String       @id @default(cuid())
+  email               String       @unique
+  name                String
+  passwordHash        String
+  avatarColor         String       @default("#570df8")
+  bio                 String?
+  emailVerifiedAt     DateTime?
+  emailNotifications  Boolean      @default(true)
+  digestNotifications Boolean      @default(true)
+  weeklyNotifications Boolean      @default(false)
+  quotaNotifications  Boolean      @default(true)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+  sessions            Session[]
+  authTokens          AuthToken[]
+  memberships         Membership[]
+  ownedWorkspaces     Workspace[]  @relation("WorkspaceOwner")
+  createdKeys         ApiKey[]
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  sentInvites         Invitation[] @relation("InvitedBy")
+}
+
+model AuthToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, type])
 }
 
 model Session {
@@ -135,12 +153,14 @@ model Job {
 
   @@index([workspaceId])
   @@index([projectId])
+  @@index([workspaceId, name])
 }
 
 model Run {
   id          String    @id @default(cuid())
   jobId       String
   workspaceId String
+  slotKey     String?   @unique
   scheduledAt DateTime
   startedAt   DateTime?
   finishedAt  DateTime?
@@ -160,6 +180,8 @@ model Run {
   deliveries  WebhookDelivery[]
 
   @@index([workspaceId, createdAt])
+  @@index([workspaceId, scheduledAt])
+  @@index([workspaceId, status, leaseUntil])
   @@index([jobId, scheduledAt])
   @@index([status])
 }
@@ -197,6 +219,8 @@ model WebhookDelivery {
   run          Run?      @relation(fields: [runId], references: [id], onDelete: SetNull)
 
   @@index([alertRuleId])
+  @@index([alertRuleId, status])
+  @@index([status, leaseUntil])
 }
 
 model ApiKey {
@@ -208,6 +232,9 @@ model ApiKey {
   workspaceId String
   createdById String
   lastUsedAt  DateTime?
+  inventorySyncedAt DateTime?
+  inventoryHost String?
+  inventoryJobCount Int?
   revokedAt   DateTime?
   createdAt   DateTime  @default(now())
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
