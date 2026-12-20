@@ -39,6 +39,13 @@ async function remove(userId: string) {
     await refresh()
   } catch {}
 }
+async function revokeInvite(id: string) {
+  try {
+    await api.del(`/api/workspaces/${wsId.value}/invites/${id}`)
+    toast.success('Invitation revoked')
+    await refreshInvites()
+  } catch {}
+}
 async function copyUrl(url: string) {
   await navigator.clipboard?.writeText(url)
   copied.value = true
@@ -50,7 +57,7 @@ async function copyUrl(url: string) {
 <template>
   <div>
     <PageHeader eyebrow="Collaboration" title="Team" subtitle="The people who can see and run your schedules.">
-      <template #actions><button class="btn btn-primary btn-sm gap-2" @click="modal = true; inviteUrl = ''"><UserPlus :size="16" /> Invite member</button></template>
+      <template #actions><button v-if="auth.can('member:update')" class="btn btn-primary btn-sm gap-2" @click="modal = true; inviteUrl = ''"><UserPlus :size="16" /> Invite member</button></template>
     </PageHeader>
 
     <div class="grid gap-5 lg:grid-cols-3">
@@ -65,11 +72,11 @@ async function copyUrl(url: string) {
                 <tr v-for="m in data || []" :key="m.id">
                   <td><div class="flex items-center gap-3"><UserAvatar :name="m.user.name" :color="m.user.avatarColor" :size="36" squircle /><div><div class="text-sm font-semibold">{{ m.user.name }}</div><div class="text-[11px] text-base-content/45">{{ m.user.email }}</div></div></div></td>
                   <td>
-                    <select v-if="m.role !== 'OWNER' && (auth.activeWorkspace.value?.role === 'OWNER' || auth.activeWorkspace.value?.role === 'ADMIN')" :value="m.role" class="select select-xs select-ghost" @change="changeRole(m.userId, ($event.target as HTMLSelectElement).value)"><option v-for="r in ROLES.filter(r => r !== 'OWNER')" :key="r">{{ r }}</option></select>
+                    <select v-if="m.role !== 'OWNER' && auth.can('member:update')" :value="m.role" class="select select-xs select-ghost" @change="changeRole(m.userId, ($event.target as HTMLSelectElement).value)"><option v-for="r in ROLES.filter(r => r !== 'OWNER')" :key="r">{{ r }}</option></select>
                     <span v-else class="badge badge-sm gap-1" :class="m.role === 'OWNER' ? 'badge-primary' : 'badge-ghost'"><component :is="roleIcons[m.role] || UserRound" :size="12" />{{ titleCase(m.role) }}</span>
                   </td>
                   <td class="text-xs text-base-content/50">{{ formatDate(m.createdAt, false) }}</td>
-                  <td><button v-if="m.role !== 'OWNER' && (auth.activeWorkspace.value?.role === 'OWNER' || auth.activeWorkspace.value?.role === 'ADMIN')" class="btn btn-ghost btn-sm btn-circle text-error" @click="remove(m.userId)"><Trash2 :size="15" /></button></td>
+                  <td><button v-if="m.role !== 'OWNER' && auth.can('member:delete')" class="btn btn-ghost btn-sm btn-circle text-error" @click="remove(m.userId)"><Trash2 :size="15" /></button></td>
                 </tr>
               </tbody>
             </table>
@@ -89,7 +96,7 @@ async function copyUrl(url: string) {
         <div class="card border border-base-200 bg-base-100">
           <div class="card-body"><div class="flex items-center gap-2"><Mail :size="18" class="text-secondary" /><h3 class="card-title text-base">Pending invites</h3></div>
             <div v-if="!invites?.filter(i => !i.acceptedAt).length" class="py-3 text-sm text-base-content/50">No pending invitations.</div>
-            <div v-for="i in invites?.filter(i => !i.acceptedAt) || []" :key="i.id" class="flex items-center justify-between border-b border-base-200 py-2 text-xs last:border-0"><span class="truncate">{{ i.email }}</span><span class="badge badge-ghost badge-sm">{{ titleCase(i.role) }}</span></div>
+            <div v-for="i in invites?.filter(i => !i.acceptedAt) || []" :key="i.id" class="flex items-center justify-between gap-2 border-b border-base-200 py-2 text-xs last:border-0"><span class="min-w-0 flex-1 truncate">{{ i.email }}</span><span class="badge badge-ghost badge-sm">{{ titleCase(i.role) }}</span><button v-if="auth.can('member:update')" class="btn btn-ghost btn-xs btn-circle text-error tooltip tooltip-left" data-tip="Revoke invitation" @click="revokeInvite(i.id)"><Trash2 :size="13" /></button></div>
           </div>
         </div>
       </div>

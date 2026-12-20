@@ -1,9 +1,9 @@
 import { ROLES } from '../../../../shared/constants'
 import { db } from '../../../utils/db'
-import { audit, requireBody, requireWorkspace } from '../../../utils/auth'
+import { audit, requireBody, requireWorkspaceRoute } from '../../../utils/auth'
 
 export default defineEventHandler(async (event) => {
-  const { workspace } = await requireWorkspace(event, 'member:update')
+  const { workspace } = await requireWorkspaceRoute(event, 'member:update')
   const body = requireBody(await readBody(event)) as { userId?: string; role?: string }
   if (!ROLES.includes(body.role as any) || body.role === 'OWNER') throw createError({ statusCode: 400, statusMessage: 'Invalid role' })
   const membership = await db.membership.findFirst({ where: { workspaceId: workspace.id, userId: body.userId } })

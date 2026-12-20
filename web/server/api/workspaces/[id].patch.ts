@@ -1,8 +1,8 @@
 import { db } from '../../utils/db'
-import { audit, getUser, requireBody, requireWorkspace } from '../../utils/auth'
+import { audit, getUser, requireBody, requireWorkspaceRoute } from '../../utils/auth'
 
 export default defineEventHandler(async (event) => {
-  const { workspace } = await requireWorkspace(event, 'workspace:update')
+  const { workspace } = await requireWorkspaceRoute(event, 'workspace:update')
   const user = await getUser(event)!
   const body = requireBody(await readBody(event)) as { name?: string; description?: string }
   const name = String(body.name || '').trim()
