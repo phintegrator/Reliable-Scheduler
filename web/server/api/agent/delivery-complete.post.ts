@@ -1,7 +1,9 @@
 ﻿import { db } from '../../utils/db'
 import { requireAgent } from '../../utils/agent'
+import { enforceRateLimit } from '../../utils/rate-limit'
 
 export default defineEventHandler(async event => {
+  enforceRateLimit(event, 'agent:delivery-complete', 300, 60_000)
   const key = await requireAgent(event)
   const body = await readBody(event)
   if (!body || typeof body.id !== 'string' ||

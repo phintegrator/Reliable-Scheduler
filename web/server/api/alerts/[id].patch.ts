@@ -17,6 +17,14 @@ export default defineEventHandler(async (event) => {
   }
   if (data.enabled !== false || ['type', 'channel', 'target', 'threshold'].some(key => key in data)) validateAlertConfig({ ...existing, ...data })
   const alert = await db.alertRule.update({ where: { id }, data })
+  const invalidatesPending = data.enabled === false ||
+    ['type', 'channel', 'target'].some(key => key in data && data[key] !== (existing as any)[key])
+  if (invalidatesPending) {
+    await db.webhookDelivery.updateMany({
+      where: { alertRuleId: id, status: 'PENDING' },
+      data: { status: 'FAILED', leaseUntil: null },
+    })
+  }
   await audit(event, workspace.id, 'alert.update', alert.name)
   return alert
 })

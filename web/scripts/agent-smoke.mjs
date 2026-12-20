@@ -59,7 +59,7 @@ try {
   }
 
   agent = spawn(binary, [], {
-    env: { ...process.env, CADENCE_URL: base, CADENCE_AGENT_KEY: key.secret },
+    env: { ...process.env, CADENCE_URL: base, CADENCE_AGENT_KEY: key.secret, ALLOW_PRIVATE_WEBHOOKS: '1' },
     stdio: 'inherit',
     windowsHide: true,
   })
